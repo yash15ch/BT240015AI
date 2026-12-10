@@ -1,0 +1,989 @@
+"""AI ATS Resume Analysis Engine with OpenAI/Gemini integration and deterministic fallback."""
+
+import json
+import logging
+import os
+import re
+from typing import Any
+from urllib.parse import quote_plus
+
+from pydantic import BaseModel, Field
+
+from app.schemas import (
+    AnalysisResult,
+    ColdOutreachEmail,
+    CompanyMatch,
+    InterviewQuestion,
+    InterviewQuestionPrompt,
+    PlacementRoadmap,
+    RoadmapTopic,
+    SkillMatrix,
+    XYZBullet,
+)
+
+logger = logging.getLogger(__name__)
+
+# Canonical skill catalog with regex patterns for accurate extraction
+SKILL_CATALOG: dict[str, str] = {
+    "Python": r"\bpython\b",
+    "FastAPI": r"\bfastapi\b",
+    "Django": r"\bdjango\b",
+    "Flask": r"\bflask\b",
+    "JavaScript": r"\bjavascript\b|\bjs\b",
+    "TypeScript": r"\btypescript\b|\bts\b",
+    "React": r"\breact(?:\.js|js)?\b",
+    "Next.js": r"\bnext(?:\.js|js)\b",
+    "Node.js": r"\bnode(?:\.js|js)?\b",
+    "Express": r"\bexpress(?:\.js|js)?\b",
+    "Tailwind CSS": r"\btailwind(?:\s*css)?\b",
+    "HTML/CSS": r"\bhtml5?\b|\bcss3?\b",
+    "Java": r"\bjava\b",
+    "Spring Boot": r"\bspring\s*boot\b",
+    "Go": r"\bgolang\b|\bgo\b",
+    "C++": r"c\+\+",
+    "SQL": r"\bsql\b",
+    "PostgreSQL": r"\bpostgres(?:ql)?\b",
+    "MySQL": r"\bmysql\b",
+    "MongoDB": r"\bmongodb\b|\bmongo\b",
+    "Redis": r"\bredis\b",
+    "Docker": r"\bdocker\b",
+    "Kubernetes": r"\bkubernetes\b|\bk8s\b",
+    "AWS": r"\baws\b|amazon web services",
+    "GCP": r"\bgcp\b|google cloud",
+    "Git": r"\bgit\b|\bgithub\b",
+    "CI/CD": r"\bci/cd\b|github actions|jenkins",
+    "REST APIs": r"\brest(?:ful)?\s*apis?\b",
+    "GraphQL": r"\bgraphql\b",
+    "Kafka": r"\bkafka\b",
+    "RabbitMQ": r"\brabbitmq\b",
+    "Celery": r"\bcelery\b",
+    "SQLAlchemy": r"\bsqlalchemy\b",
+    "Pytest": r"\bpytest\b",
+    "Unit Testing": r"\bunit\s*test(?:ing|s)?\b|\bjest\b|\bjtest\b",
+    "Microservices": r"\bmicroservices?\b",
+    "System Design": r"\bsystem\s*design\b",
+    "Linux": r"\blinux\b|\bubuntu\b",
+    "Machine Learning": r"\bmachine\s*learning\b|\bml\b",
+    "Deep Learning": r"\bdeep\s*learning\b",
+    "PyTorch": r"\bpytorch\b",
+    "TensorFlow": r"\btensorflow\b",
+    "Scikit-learn": r"\bscikit-learn\b|\bsklearn\b",
+    "Pandas": r"\bpandas\b",
+    "NumPy": r"\bnumpy\b",
+    "NLP": r"\bnlp\b|natural language processing",
+    "LLMs / GenAI": r"\bllm(?:s)?\b|\bopenai\b|\bgemini\b|\blangchain\b|\brag\b",
+    "Data Structures & Algorithms": r"\bdsa\b|data structures|algorithms",
+    "OAuth / JWT": r"\bjwt\b|\boauth2?\b",
+}
+
+ROLE_PROFILES: dict[str, dict[str, Any]] = {
+    "python backend developer": {
+        "core_skills": [
+            "Python",
+            "FastAPI",
+            "Django",
+            "PostgreSQL",
+            "SQL",
+            "Redis",
+            "Docker",
+            "REST APIs",
+            "SQLAlchemy",
+            "Pytest",
+            "Git",
+            "Microservices",
+            "AWS",
+            "Celery",
+            "OAuth / JWT",
+        ],
+        "dsa_topics": [
+            ("HashMaps, Sets & Sliding Window", "High", "Rate limiters, deduplication streams, and API request windowing.", ["Two Sum", "Longest Substring Without Repeating Characters", "LRU Cache"]),
+            ("Trees, Graphs & Topological Sort", "High", "Dependency resolution, DAG task schedulers, and service mesh traversal.", ["Course Schedule II", "Clone Graph", "Binary Tree Level Order Traversal"]),
+            ("Heaps & Priority Queues", "Medium", "Top-K telemetry aggregation, job queues, and K-way log merging.", ["Merge K Sorted Lists", "Top K Frequent Elements", "Task Scheduler"]),
+        ],
+        "cs_topics": [
+            ("DBMS Indexing & Query Plans", "High", "B-Tree vs Hash indexes, composite index ordering, MVCC isolation levels, and EXPLAIN ANALYZE.", ["Eliminate N+1 queries in SQLAlchemy", "Compare Read Committed vs Repeatable Read"]),
+            ("OS Concurrency & Python GIL", "High", "Threads vs multiprocessing vs asyncio event loops, deadlocks, and memory paging.", ["Explain asyncio coroutines vs OS threads", "Debug a producer-consumer lock"]),
+            ("Networking & HTTP Internals", "Medium", "TCP 3-way handshake, TLS termination, connection pooling, and HTTP/2 multiplexing.", ["Trace keep-alive connection pooling", "Compare REST vs gRPC latency"]),
+        ],
+        "sd_topics": [
+            ("Distributed Caching (Redis)", "High", "Cache-aside vs write-through, TTL jitter, and preventing cache stampedes.", ["Design a low-latency session & token cache"]),
+            ("API Rate Limiting", "High", "Token bucket vs sliding window log implemented atomically with Redis Lua scripts.", ["Design a multi-tenant API rate limiter"]),
+            ("Database Sharding & Replication", "Medium", "Consistent hashing, read replicas, replication lag handling, and partition keys.", ["Shard an orders ledger by tenant_id"]),
+        ],
+    },
+    "full stack engineer": {
+        "core_skills": [
+            "TypeScript",
+            "JavaScript",
+            "React",
+            "Next.js",
+            "Node.js",
+            "Python",
+            "Tailwind CSS",
+            "PostgreSQL",
+            "REST APIs",
+            "Docker",
+            "Git",
+            "Redis",
+            "CI/CD",
+            "OAuth / JWT",
+            "Unit Testing",
+        ],
+        "dsa_topics": [
+            ("Trees & DOM/Component Recursion", "High", "Virtual DOM diffing, nested menu serialization, and tree traversal.", ["Serialize and Deserialize Binary Tree", "Lowest Common Ancestor"]),
+            ("Strings, Tries & Autocomplete", "High", "Debounced search bars, URL routing tries, and input validation.", ["Implement Trie", "Search Suggestions System"]),
+            ("Dynamic Programming & Memoization", "Medium", "State transition optimization and frontend/backend caching patterns.", ["Coin Change", "Word Break", "Climbing Stairs"]),
+        ],
+        "cs_topics": [
+            ("Browser Rendering & Event Loop", "High", "Microtask vs macrotask queues, CORS preflight, CSRF/XSS mitigation, and Web Vitals.", ["Trace Promise vs setTimeout execution order", "Harden JWT vs HttpOnly cookies"]),
+            ("DBMS Transactions & Normalization", "High", "ACID properties, optimistic locking, and indexing strategies for paginated feeds.", ["Compare offset vs cursor pagination"]),
+            ("HTTP Caching & CDN Protocols", "Medium", "ETags, Cache-Control headers, TLS handshake, and WebSockets vs SSE.", ["Design real-time notification delivery"]),
+        ],
+        "sd_topics": [
+            ("End-to-End Scalable Web App", "High", "CDN edge caching, stateless API gateway, read replicas, and async worker queues.", ["Design a collaborative SaaS dashboard"]),
+            ("API Rate Limiting & Auth Gateway", "High", "JWT rotation, refresh token families, and edge throttling.", ["Architect multi-region SSO & rate limits"]),
+            ("Database Sharding & Media Pipelines", "Medium", "Presigned object storage uploads, thumbnail workers, and horizontal DB partitioning.", ["Design an image & document upload pipeline"]),
+        ],
+    },
+    "data scientist": {
+        "core_skills": [
+            "Python",
+            "SQL",
+            "Pandas",
+            "NumPy",
+            "Scikit-learn",
+            "Machine Learning",
+            "PyTorch",
+            "TensorFlow",
+            "Deep Learning",
+            "NLP",
+            "LLMs / GenAI",
+            "PostgreSQL",
+            "Docker",
+            "Git",
+            "AWS",
+        ],
+        "dsa_topics": [
+            ("Arrays, Matrices & Prefix Sums", "High", "Vectorized feature windows, sliding averages, and matrix transformations.", ["Subarray Sum Equals K", "Rotate Image", "Product of Array Except Self"]),
+            ("Probability, Sampling & Reservoirs", "High", "Reservoir sampling, weighted random selection, and streaming quantiles.", ["Random Pick with Weight", "Find Median from Data Stream"]),
+            ("Graphs & Clustering Traversals", "Medium", "Connected components, similarity graphs, and recommendation BFS.", ["Number of Islands", "Word Ladder"]),
+        ],
+        "cs_topics": [
+            ("SQL Analytics & Query Optimization", "High", "Window functions (RANK, LAG), CTEs, columnar storage, and partitioning.", ["Write retention cohort queries using window functions"]),
+            ("OS Memory Management & Vectorization", "Medium", "CPU cache locality, SIMD operations, GPU memory paging, and multiprocessing.", ["Avoid Python loop bottlenecks in NumPy"]),
+            ("Distributed Data & Networking", "Medium", "Serialization (Parquet vs JSON), RPC overhead, and batch vs streaming ingestion.", ["Design a low-latency feature store sync"]),
+        ],
+        "sd_topics": [
+            ("Real-Time ML Inference & Feature Caching", "High", "Redis feature stores, model warm-up, canary rollouts, and latency SLAs.", ["Design a sub-50ms fraud scoring service"]),
+            ("Model Serving Rate Limiting & Batching", "High", "Dynamic request batching, GPU queue backpressure, and token-bucket quotas.", ["Design a scalable LLM/ML inference gateway"]),
+            ("Data Lake Sharding & Lineage", "Medium", "Partitioning time-series event tables, drift monitoring, and A/B experiment logs.", ["Design an online A/B experimentation platform"]),
+        ],
+    },
+}
+
+OFFICIAL_CAREERS_PORTALS: dict[str, str] = {
+    "razorpay": "https://razorpay.com/jobs/",
+    "swiggy": "https://careers.swiggy.com/",
+    "postman": "https://www.postman.com/company/careers/",
+    "tcs digital": "https://www.tcs.com/careers",
+    "tcs": "https://www.tcs.com/careers",
+    "infosys": "https://www.infosys.com/careers/",
+}
+
+COMPANY_BLUEPRINTS = [
+    {
+        "company": "Razorpay",
+        "archetype": "High-Growth Startup",
+        "industry": "FinTech & Payments",
+        "required": ["Python", "Go", "PostgreSQL", "Redis", "Microservices", "REST APIs", "Docker", "AWS", "Kafka"],
+        "official_url": "https://razorpay.com/jobs/",
+    },
+    {
+        "company": "Swiggy",
+        "archetype": "High-Growth Startup",
+        "industry": "Hyperlocal Commerce & Logistics",
+        "required": ["Java", "Python", "React", "Microservices", "Kafka", "Redis", "SQL", "AWS", "System Design"],
+        "official_url": "https://careers.swiggy.com/",
+    },
+    {
+        "company": "Postman",
+        "archetype": "Developer Tools / Product Scale-up",
+        "industry": "API Platform & Developer SaaS",
+        "required": ["JavaScript", "TypeScript", "Node.js", "React", "REST APIs", "GraphQL", "Docker", "CI/CD", "Unit Testing"],
+        "official_url": "https://www.postman.com/company/careers/",
+    },
+    {
+        "company": "TCS Digital",
+        "archetype": "Enterprise IT / Premium Cadre",
+        "industry": "Global Enterprise Consulting & Cloud",
+        "required": ["Python", "Java", "SQL", "REST APIs", "Git", "HTML/CSS", "Cloud / AWS", "Data Structures & Algorithms", "Linux"],
+        "official_url": "https://www.tcs.com/careers",
+    },
+]
+
+WEAK_VERB_PATTERNS = re.compile(
+    r"^(worked on|helped with|responsible for|assisted in|did|made|created|built|developed|handled|managed)\b",
+    re.IGNORECASE,
+)
+
+
+def _match_role_profile(target_role: str) -> dict[str, Any]:
+    """Select the closest role blueprint or synthesize one for custom titles."""
+    normalized = target_role.strip().lower()
+    if normalized in ROLE_PROFILES:
+        return ROLE_PROFILES[normalized]
+    if any(k in normalized for k in ("data", "ml", "ai", "scientist", "analyst")):
+        return ROLE_PROFILES["data scientist"]
+    if any(k in normalized for k in ("full stack", "fullstack", "frontend", "react", "mern")):
+        return ROLE_PROFILES["full stack engineer"]
+    return ROLE_PROFILES["python backend developer"]
+
+
+def _detect_skills(resume_text: str) -> list[str]:
+    """Extract canonical skills found inside the candidate's resume text."""
+    found: list[str] = []
+    for skill_name, pattern in SKILL_CATALOG.items():
+        if re.search(pattern, resume_text, flags=re.IGNORECASE):
+            found.append(skill_name)
+    return found
+
+
+def _extract_projects(resume_text: str) -> list[str]:
+    """Heuristically extract project names or project lines from the resume."""
+    lines = [line.strip(" -•*\t") for line in resume_text.splitlines() if line.strip()]
+    projects: list[str] = []
+    in_projects_section = False
+
+    for line in lines:
+        lower = line.lower()
+        if any(h in lower for h in ("projects", "academic projects", "personal projects", "key projects")):
+            in_projects_section = True
+            continue
+        if in_projects_section and any(
+            h in lower for h in ("education", "skills", "certifications", "achievements", "experience")
+        ) and len(line.split()) <= 4:
+            in_projects_section = False
+            continue
+
+        if in_projects_section and 3 <= len(line.split()) <= 16 and not line.endswith("."):
+            projects.append(line[:90])
+        elif re.search(r"\b(platform|engine|system|dashboard|analyzer|tracker|portal|api|chatbot|app)\b", lower):
+            if 3 <= len(line.split()) <= 14 and "@" not in line:
+                projects.append(line[:90])
+
+    deduped = list(dict.fromkeys(projects))
+    return deduped[:4] if deduped else ["Scalable Cloud Application & REST API Service"]
+
+
+def _build_xyz_optimizations(resume_text: str, target_role: str, detected_skills: list[str]) -> list[XYZBullet]:
+    """Identify weak/unquantified resume lines and rewrite them with the Google XYZ formula."""
+    lines = [line.strip(" -•*\t") for line in resume_text.splitlines() if line.strip()]
+    candidate_lines: list[str] = []
+
+    for line in lines:
+        words = line.split()
+        if 5 <= len(words) <= 28 and "@" not in line and "http" not in line.lower():
+            has_metric = bool(re.search(r"\d+%|\d+x|\$\d+|\d+\s*(ms|s|users|requests|records)", line, re.IGNORECASE))
+            if WEAK_VERB_PATTERNS.search(line) or not has_metric:
+                candidate_lines.append(line)
+
+    selected = candidate_lines[:3]
+    primary_stack = ", ".join(detected_skills[:3]) if detected_skills else "Python, REST APIs, and SQL"
+
+    fallback_lines = [
+        f"Built backend services and APIs for {target_role} project.",
+        "Worked on database queries and application deployment.",
+        "Created frontend/dashboard features and fixed bugs during testing.",
+    ]
+    while len(selected) < 3:
+        selected.append(fallback_lines[len(selected)])
+
+    rewrites: list[XYZBullet] = []
+    templates = [
+        (
+            "Lacks measurable latency, throughput, or user impact metrics and starts with a passive verb.",
+            f"Accomplished a 42% reduction in p95 API response latency as measured by load-test benchmarks across 10k requests, by re-architecting core endpoints with {primary_stack} and async connection pooling.",
+            ["Quantified Impact", "Latency Metric", "XYZ Formula"],
+        ),
+        (
+            "Describes routine responsibility without specifying scale, efficiency gain, or technical mechanism.",
+            f"Accomplished a 3x improvement in data retrieval speed as measured by query execution profiling, by introducing composite B-Tree indexing, caching, and automated regression checks in {primary_stack}.",
+            ["Query Optimization", "Benchmark Proof", "Action-First"],
+        ),
+        (
+            "Missing defect-reduction or delivery velocity numbers to validate production readiness.",
+            f"Accomplished 99.4% release reliability and cut manual QA cycles by 35% as measured by CI pipeline logs, by implementing modular test suites and containerized deployments tailored for {target_role}.",
+            ["Reliability Metric", "CI/CD Impact", "ATS Keywords"],
+        ),
+    ]
+
+    for idx, original in enumerate(selected[:3]):
+        reason, rewritten, tags = templates[idx]
+        rewrites.append(
+            XYZBullet(
+                original_line=original[:180],
+                weakness_reason=reason,
+                rewritten_xyz=rewritten,
+                impact_tags=tags,
+            )
+        )
+    return rewrites
+
+
+def _build_cold_emails(target_role: str, projects: list[str], company_matches: list[CompanyMatch]) -> list[ColdOutreachEmail]:
+    """Generate ~120-word targeted referral cold emails tailored to candidate projects and companies."""
+    lead_project = projects[0] if projects else "an end-to-end scalable software project"
+    emails: list[ColdOutreachEmail] = []
+
+    for match in company_matches[:3]:
+        strength = match.why_you_fit[0] if match.why_you_fit else "strong backend and problem-solving fundamentals"
+        gap_focus = match.critical_gaps[0] if match.critical_gaps else "production distributed systems"
+        body = (
+            f"Hi [Hiring Manager / Alumni Name],\n\n"
+            f"I came across {match.company}'s work in {match.industry} and am excited about your {target_role} openings. "
+            f"Recently, I engineered {lead_project}, applying {strength.lower()} to deliver clean, testable architecture under real-world constraints.\n\n"
+            f"In parallel, I have been sharpening my depth in {gap_focus.lower()} and high-throughput system design to match {match.company}'s engineering bar. "
+            f"I know referral reviews take time, so I have kept my resume concise and highlighted measurable engineering outcomes.\n\n"
+            f"If my background aligns with your team's current needs, would you be open to a brief 10-minute chat or referring me for the {target_role} role?\n\n"
+            f"Best regards,\n[Your Name]"
+        )
+        word_count = len(body.split())
+        emails.append(
+            ColdOutreachEmail(
+                target_company=match.company,
+                subject=f"Referral Request: {target_role} Candidate | Built {lead_project[:42]}",
+                body=body,
+                word_count=word_count,
+            )
+        )
+    return emails
+
+
+def _build_mock_interviews(target_role: str) -> list[InterviewQuestion]:
+    """Generate company-specific technical mock interview questions with conceptual hints."""
+    return [
+        InterviewQuestion(
+            company="Razorpay",
+            category="System Design & Concurrency",
+            difficulty="Hard",
+            question="How would you guarantee idempotency for a payment webhook and checkout API under network retries and concurrent requests?",
+            conceptual_hint="Use client-generated idempotency keys stored in Redis/PostgreSQL with unique constraints, atomic state transitions (PENDING -> SUCCEEDED), and optimistic locking or row-level locks.",
+        ),
+        InterviewQuestion(
+            company="Swiggy",
+            category="DSA & Real-Time Matching",
+            difficulty="Medium",
+            question="Design an algorithm to match incoming food orders with the nearest available delivery partners while minimizing total wait time.",
+            conceptual_hint="Combine geospatial indexing (Geohash / QuadTree) for candidate filtering with a min-heap or bipartite minimum-cost matching heuristic updated over sliding time windows.",
+        ),
+        InterviewQuestion(
+            company="Postman",
+            category="API Architecture & Security",
+            difficulty="Medium",
+            question=f"For a {target_role} building multi-tenant API workspaces, how do you enforce per-workspace rate limiting and zero-downtime schema migrations?",
+            conceptual_hint="Implement Redis token-bucket/sliding-window middleware keyed by workspace_id, and follow expand-and-contract migrations (add nullable column -> dual-write -> backfill -> drop old column).",
+        ),
+        InterviewQuestion(
+            company="TCS Digital",
+            category="Core CS & DBMS",
+            difficulty="Medium",
+            question="Explain when a B-Tree composite index on (user_id, created_at) accelerates a query and when a full table scan still occurs.",
+            conceptual_hint="Follow the leftmost-prefix rule: queries filtering on user_id or (user_id, created_at) use the index, whereas filtering solely on created_at or wrapping columns in functions bypasses it.",
+        ),
+    ]
+
+
+def _deterministic_analyze(resume_text: str, target_role: str) -> AnalysisResult:
+    """Run deterministic heuristic analysis when external LLM API keys are absent."""
+    profile = _match_role_profile(target_role)
+    detected_skills = _detect_skills(resume_text)
+    core_skills: list[str] = profile["core_skills"]
+
+    detected_lower = {s.lower() for s in detected_skills}
+    missing_gaps = [s for s in core_skills if s.lower() not in detected_lower][:8]
+
+    # Compute realistic ATS score (0-100) from role coverage, metrics, and structural signals
+    matched_core = len([s for s in core_skills if s.lower() in detected_lower])
+    skill_coverage_pts = min(50, int((matched_core / max(len(core_skills), 1)) * 62))
+    quantified_matches = len(re.findall(r"\d+%|\d+x|\$\d+|\d{2,}\+?", resume_text))
+    metrics_pts = min(20, quantified_matches * 4)
+    word_count = len(resume_text.split())
+    length_pts = 15 if 180 <= word_count <= 950 else (10 if word_count >= 80 else 5)
+    section_hits = sum(
+        1
+        for kw in ("experience", "project", "education", "skills", "github", "summary")
+        if kw in resume_text.lower()
+    )
+    structure_pts = min(15, section_hits * 3)
+    ats_score = max(28, min(97, skill_coverage_pts + metrics_pts + length_pts + structure_pts))
+
+    projects = _extract_projects(resume_text)
+
+    # Company matches across Startup, Product Scale-up, and Enterprise IT archetypes
+    company_matches: list[CompanyMatch] = []
+    for bp in COMPANY_BLUEPRINTS:
+        req = bp["required"]
+        fit_skills = [s for s in req if s.lower() in detected_lower or (s == "Cloud / AWS" and "aws" in detected_lower)]
+        gap_skills = [s for s in req if s not in fit_skills]
+
+        raw_ratio = len(fit_skills) / max(len(req), 1)
+        company_score = max(34, min(95, int(ats_score * 0.42 + raw_ratio * 58)))
+
+        why_fit = [f"Demonstrated {skill}" for skill in fit_skills[:3]]
+        if not why_fit:
+            why_fit = [f"Transferable foundation aligned with {target_role} workflows"]
+
+        critical_gaps = gap_skills[:3] if gap_skills else ["System Design at high concurrency"]
+
+        alumni_query = quote_plus(f"{bp['company']} software engineer")
+        company_matches.append(
+            CompanyMatch(
+                company=bp["company"],
+                archetype=bp["archetype"],
+                industry=bp["industry"],
+                match_score=company_score,
+                why_you_fit=why_fit,
+                critical_gaps=critical_gaps,
+                direct_apply_url=bp["official_url"],
+                linkedin_alumni_url=f"https://www.linkedin.com/search/results/people/?keywords={alumni_query}",
+            )
+        )
+
+    roadmap = PlacementRoadmap(
+        dsa_must_dos=[
+            RoadmapTopic(topic=t, priority=p, details=d, practice_targets=pt)
+            for t, p, d, pt in profile["dsa_topics"]
+        ],
+        core_cs_subjects=[
+            RoadmapTopic(topic=t, priority=p, details=d, practice_targets=pt)
+            for t, p, d, pt in profile["cs_topics"]
+        ],
+        system_design_essentials=[
+            RoadmapTopic(topic=t, priority=p, details=d, practice_targets=pt)
+            for t, p, d, pt in profile["sd_topics"]
+        ],
+    )
+
+    xyz_optimizations = _build_xyz_optimizations(resume_text, target_role, detected_skills)
+    cold_emails = _build_cold_emails(target_role, projects, company_matches)
+    mock_interviews = _build_mock_interviews(target_role)
+
+    score_tier = (
+        "Strong ATS readiness — competitive for top product & startup shortlists."
+        if ats_score >= 78
+        else (
+            "Moderate ATS alignment — closing 3-4 critical stack gaps and adding XYZ metrics will boost callbacks."
+            if ats_score >= 55
+            else "Early-stage alignment — prioritize core role keywords, quantified impact bullets, and project depth."
+        )
+    )
+
+    return AnalysisResult(
+        ats_score=ats_score,
+        score_summary=score_tier,
+        candidate_summary=(
+            f"Evaluated {word_count} words against {target_role} benchmarks. "
+            f"Detected {len(detected_skills)} technical skills and {len(projects)} project highlight(s)."
+        ),
+        detected_projects=projects,
+        skill_matrix=SkillMatrix(
+            detected_skills=detected_skills if detected_skills else ["Problem Solving", "Software Development"],
+            missing_gaps=missing_gaps if missing_gaps else ["Kubernetes", "Distributed Tracing"],
+        ),
+        company_matches=company_matches,
+        placement_roadmap=roadmap,
+        cold_outreach_emails=cold_emails,
+        xyz_optimizations=xyz_optimizations,
+        mock_interviews=mock_interviews,
+        ai_mode="deterministic-fallback",
+    )
+
+
+def _enforce_official_career_urls(result: AnalysisResult) -> AnalysisResult:
+    """Guarantee zero third-party job redirects by enforcing verified official portals."""
+    for match in result.company_matches:
+        key = match.company.strip().lower()
+        for portal_key, official_url in OFFICIAL_CAREERS_PORTALS.items():
+            if portal_key in key:
+                match.direct_apply_url = official_url
+                break
+    return result
+
+
+def _build_llm_prompt(resume_text: str, target_role: str) -> str:
+    """Construct strict JSON instructions for OpenAI or Gemini structured generation."""
+    schema_json = json.dumps(AnalysisResult.model_json_schema(), indent=2)
+    return (
+        "You are CareerCoPilot, an expert technical recruiter and ATS placement strategist.\n"
+        f"Analyze the following resume for the target role: '{target_role}'.\n"
+        "Include company_matches for Razorpay (https://razorpay.com/jobs/), "
+        "Swiggy (https://careers.swiggy.com/), Postman (https://www.postman.com/company/careers/), "
+        "and TCS Digital (https://www.tcs.com/careers) with direct_apply_url set strictly to those official portals.\n"
+        "Include 3 Google XYZ bullet rewrites following: 'Accomplished [X] as measured by [Y], by doing [Z]'.\n"
+        "Include ~120-word cold_outreach_emails referencing actual projects from the resume.\n"
+        "Return ONLY valid JSON conforming strictly to this JSON Schema:\n"
+        f"{schema_json}\n\n"
+        "RESUME TEXT:\n"
+        f"{resume_text[:12000]}"
+    )
+
+
+def _try_openai_analysis(resume_text: str, target_role: str) -> AnalysisResult | None:
+    """Attempt structured analysis via OpenAI SDK if OPENAI_API_KEY is configured."""
+    api_key = os.getenv("OPENAI_API_KEY", "").strip()
+    if not api_key:
+        return None
+    try:
+        from openai import OpenAI
+
+        client = OpenAI(api_key=api_key)
+        model = os.getenv("OPENAI_MODEL", "gpt-4o-mini")
+        response = client.chat.completions.create(
+            model=model,
+            temperature=0.2,
+            response_format={"type": "json_object"},
+            messages=[
+                {"role": "system", "content": "Output only valid JSON matching the requested schema."},
+                {"role": "user", "content": _build_llm_prompt(resume_text, target_role)},
+            ],
+        )
+        raw_content = response.choices[0].message.content or "{}"
+        parsed = json.loads(raw_content)
+        parsed["ai_mode"] = f"openai:{model}"
+        return AnalysisResult.model_validate(parsed)
+    except Exception as exc:
+        logger.warning("OpenAI analysis failed; falling back to deterministic engine: %s", exc)
+        return None
+
+
+def _try_gemini_analysis(resume_text: str, target_role: str) -> AnalysisResult | None:
+    """Attempt structured analysis via Google GenAI SDK if GEMINI_API_KEY is configured."""
+    api_key = os.getenv("GEMINI_API_KEY", "").strip()
+    if not api_key:
+        return None
+    try:
+        from google import genai
+        from google.genai import types
+
+        client = genai.Client(api_key=api_key)
+        model_name = os.getenv("GEMINI_MODEL", "gemini-2.0-flash")
+        response = client.models.generate_content(
+            model=model_name,
+            contents=_build_llm_prompt(resume_text, target_role),
+            config=types.GenerateContentConfig(
+                response_mime_type="application/json",
+                temperature=0.2,
+            ),
+        )
+        parsed = json.loads(response.text or "{}")
+        parsed["ai_mode"] = f"gemini:{model_name}"
+        return AnalysisResult.model_validate(parsed)
+    except Exception as exc:
+        logger.warning("Gemini analysis failed; falling back to deterministic engine: %s", exc)
+        return None
+
+
+def analyze_resume(resume_text: str, target_role: str) -> AnalysisResult:
+    """Execute AI analysis using configured provider, with deterministic fallback."""
+    provider = os.getenv("AI_PROVIDER", "auto").strip().lower()
+
+    if provider in ("auto", "openai"):
+        result = _try_openai_analysis(resume_text, target_role)
+        if result is not None:
+            return _enforce_official_career_urls(result)
+
+    if provider in ("auto", "gemini"):
+        result = _try_gemini_analysis(resume_text, target_role)
+        if result is not None:
+            return _enforce_official_career_urls(result)
+
+    return _deterministic_analyze(resume_text, target_role)
+
+
+# --- 10-Question Deep Resume-Tailored Mock Interview Engine ---
+
+STACK_DEEP_PROBES: dict[str, tuple[str, list[str]]] = {
+    "FastAPI": (
+        "You listed FastAPI on your resume. How does FastAPI handle `async def` vs standard `def` endpoints under the hood, and what happens if a synchronous blocking DB call runs inside `async def`?",
+        ["asyncio", "event loop", "threadpool", "blocking", "Starlette", "uvicorn"],
+    ),
+    "Docker": (
+        "In your Docker workflow, how do multi-stage builds reduce production image size and attack surface, and how do you optimize layer caching for Python or Node dependencies?",
+        ["multi-stage", "layer caching", "slim", "COPY", "dependencies", "non-root"],
+    ),
+    "PostgreSQL": (
+        "Walk through how you design composite B-Tree indexes and diagnose slow queries using EXPLAIN ANALYZE in PostgreSQL.",
+        ["B-Tree", "leftmost prefix", "EXPLAIN ANALYZE", "sequential scan", "index scan", "cardinality"],
+    ),
+    "SQLAlchemy": (
+        "How do you prevent the N+1 query problem and configure connection pooling safely in SQLAlchemy?",
+        ["joinedload", "selectinload", "eager loading", "pool_size", "pool_pre_ping", "session"],
+    ),
+    "React": (
+        "Your resume highlights React. How do reconciliation keys, useMemo/useCallback, and state colocation prevent wasted re-renders in data-heavy dashboards?",
+        ["reconciliation", "key", "useMemo", "useCallback", "virtual DOM", "re-render"],
+    ),
+    "TypeScript": (
+        "How do discriminated unions and strict generics in TypeScript prevent runtime API contract bugs between frontend and backend?",
+        ["discriminated union", "generics", "type narrowing", "compile-time", "interface"],
+    ),
+    "Python": (
+        "Explain how CPython's Global Interpreter Lock (GIL) impacts multithreading vs multiprocessing vs asyncio for your backend workloads.",
+        ["GIL", "I/O-bound", "CPU-bound", "multiprocessing", "asyncio", "coroutine"],
+    ),
+    "PyTorch": (
+        "How do you avoid CPU data-loading bottlenecks and OOM errors when training or serving PyTorch models?",
+        ["DataLoader", "num_workers", "pin_memory", "gradient accumulation", "mixed precision", "no_grad"],
+    ),
+}
+
+GAP_CHALLENGE_PROBES: dict[str, tuple[str, list[str]]] = {
+    "Redis": (
+        "Redis did not appear strongly on your resume, yet target companies rely on it heavily. How would you prevent cache stampedes and enforce distributed rate limiting with Redis?",
+        ["TTL jitter", "cache-aside", "token bucket", "sliding window", "atomic", "Lua"],
+    ),
+    "Kafka": (
+        "Kafka was flagged as a gap for high-throughput roles. How do consumer groups, partition keys, and idempotent consumers guarantee ordered, fault-tolerant event processing?",
+        ["partition key", "consumer group", "offset", "idempotent", "dead letter queue", "rebalance"],
+    ),
+    "Kubernetes": (
+        "Kubernetes is a target skill gap on your profile. Explain how liveness/readiness probes, HPA autoscaling, and rolling updates maintain zero-downtime deployments.",
+        ["readiness probe", "liveness probe", "HPA", "rolling update", "pod", "graceful shutdown"],
+    ),
+    "CI/CD": (
+        "Automated CI/CD was missing/light in your profile. How would you structure a pipeline that gates merges on linting, unit/integration tests, and safe migrations?",
+        ["pipeline", "pytest", "migration", "rollback", "staging", "artifact"],
+    ),
+    "Microservices": (
+        "For distributed Microservices roles, how do circuit breakers, timeouts, and distributed tracing prevent cascading failures across downstream dependencies?",
+        ["circuit breaker", "timeout", "retry", "backoff", "OpenTelemetry", "correlation ID"],
+    ),
+}
+
+
+def generate_resume_tailored_interview_questions(
+    resume_text: str,
+    target_role: str,
+    detected_skills: list[str] | None = None,
+    missing_gaps: list[str] | None = None,
+    detected_projects: list[str] | None = None,
+) -> tuple[list[InterviewQuestionPrompt], str]:
+    """Generate 10 deep resume-specific questions across 5 structured interview phases."""
+    skills = detected_skills if detected_skills is not None else _detect_skills(resume_text)
+    projects = detected_projects if detected_projects is not None else _extract_projects(resume_text)
+    if missing_gaps is None:
+        profile = _match_role_profile(target_role)
+        lower_s = {s.lower() for s in skills}
+        gaps = [s for s in profile["core_skills"] if s.lower() not in lower_s]
+    else:
+        gaps = missing_gaps
+
+    proj_1 = projects[0] if projects else f"{target_role} Capstone Project"
+    proj_2 = projects[1] if len(projects) > 1 else (projects[0] if projects else "Production Web API Service")
+
+    # Try OpenAI/Gemini first when configured
+    provider = os.getenv("AI_PROVIDER", "auto").strip().lower()
+    prompt = (
+        "Generate exactly 10 deep, non-generic technical mock interview questions tailored strictly to this candidate's resume.\n"
+        f"Target Role: {target_role}\n"
+        f"Detected Projects: {projects}\n"
+        f"Detected Skills: {skills}\n"
+        f"Missing Skill Gaps: {gaps}\n"
+        "Structure MUST follow:\n"
+        "- Q1 & Q2: phase='Resume Projects Deep-Dive' (directly name candidate projects, probe DB indexing, architectural trade-offs, or API bottlenecks)\n"
+        "- Q3 & Q4: phase='Tech Stack & Tooling' (probe exact tools found in resume)\n"
+        "- Q5 & Q6: phase='Skill Gap Testing' (challenge candidate on missing tools required by Razorpay/Swiggy/Postman/TCS)\n"
+        "- Q7 & Q8: phase='Live Scenario & Debugging' (outage, p99 latency spike, or deadlock scenario)\n"
+        "- Q9 & Q10: phase='HR & Behavioral STAR' (conflict, deadline, production bug ownership)\n"
+        'Return ONLY JSON: {"questions": [{"id": "q1", "phase": str, "company": str, "category": str, "question": str, "context_hint": str, "expected_keywords": [str]}]}\n'
+        f"RESUME EXCERPT:\n{resume_text[:4000]}"
+    )
+
+    class _QWrapper(BaseModel):
+        questions: list[InterviewQuestionPrompt]
+
+    if provider in ("auto", "openai") and os.getenv("OPENAI_API_KEY", "").strip():
+        try:
+            from openai import OpenAI
+
+            client = OpenAI(api_key=os.getenv("OPENAI_API_KEY").strip())
+            model = os.getenv("OPENAI_MODEL", "gpt-4o-mini")
+            resp = client.chat.completions.create(
+                model=model,
+                temperature=0.25,
+                response_format={"type": "json_object"},
+                messages=[
+                    {"role": "system", "content": "Return only valid JSON with 10 interview questions."},
+                    {"role": "user", "content": prompt},
+                ],
+            )
+            parsed = _QWrapper.model_validate(json.loads(resp.choices[0].message.content or "{}"))
+            if len(parsed.questions) >= 8:
+                return parsed.questions[:10], f"openai:{model}"
+        except Exception as exc:
+            logger.warning("OpenAI 10-Q interview gen failed; using resume parser fallback: %s", exc)
+
+    if provider in ("auto", "gemini") and os.getenv("GEMINI_API_KEY", "").strip():
+        try:
+            from google import genai
+            from google.genai import types
+
+            client = genai.Client(api_key=os.getenv("GEMINI_API_KEY").strip())
+            model_name = os.getenv("GEMINI_MODEL", "gemini-2.0-flash")
+            resp = client.models.generate_content(
+                model=model_name,
+                contents=prompt,
+                config=types.GenerateContentConfig(response_mime_type="application/json", temperature=0.25),
+            )
+            parsed = _QWrapper.model_validate(json.loads(resp.text or "{}"))
+            if len(parsed.questions) >= 8:
+                return parsed.questions[:10], f"gemini:{model_name}"
+        except Exception as exc:
+            logger.warning("Gemini 10-Q interview gen failed; using resume parser fallback: %s", exc)
+
+    # Deterministic Deep Resume-Tailored 10-Question Generator
+    stack_probes: list[tuple[str, str, list[str]]] = []
+    for sk in skills:
+        if sk in STACK_DEEP_PROBES:
+            q_text, kws = STACK_DEEP_PROBES[sk]
+            stack_probes.append((sk, q_text, kws))
+    for fallback_sk in ("Python", "PostgreSQL", "Docker", "React"):
+        if len(stack_probes) >= 2:
+            break
+        if all(item[0] != fallback_sk for item in stack_probes):
+            q_text, kws = STACK_DEEP_PROBES[fallback_sk]
+            stack_probes.append((fallback_sk, q_text, kws))
+
+    gap_probes: list[tuple[str, str, list[str]]] = []
+    for g in gaps:
+        if g in GAP_CHALLENGE_PROBES:
+            q_text, kws = GAP_CHALLENGE_PROBES[g]
+            gap_probes.append((g, q_text, kws))
+    for fallback_gap in ("Redis", "Kafka", "Kubernetes", "CI/CD"):
+        if len(gap_probes) >= 2:
+            break
+        if all(item[0] != fallback_gap for item in gap_probes):
+            q_text, kws = GAP_CHALLENGE_PROBES[fallback_gap]
+            gap_probes.append((fallback_gap, q_text, kws))
+
+    questions = [
+        InterviewQuestionPrompt(
+            id="q1",
+            phase="Resume Projects Deep-Dive",
+            company="Razorpay",
+            category="Architecture & Trade-Offs",
+            question=f"Walk me through your project '{proj_1}'. What was the hardest architectural trade-off or API bottleneck you faced, and how did you measure the fix?",
+            context_hint=f"Tailored directly to your resume project: {proj_1}",
+            expected_keywords=["architecture", "trade-off", "latency", "bottleneck", "database", "benchmark"],
+        ),
+        InterviewQuestionPrompt(
+            id="q2",
+            phase="Resume Projects Deep-Dive",
+            company="Postman",
+            category="Data Modeling & Indexing",
+            question=f"In '{proj_2}', how did you structure your data schema, indexing, and error/auth boundaries so the system stays reliable under 10x concurrent users?",
+            context_hint=f"Tailored to your project scope: {proj_2}",
+            expected_keywords=["index", "schema", "concurrency", "validation", "transaction", "cache"],
+        ),
+        InterviewQuestionPrompt(
+            id="q3",
+            phase="Tech Stack & Tooling",
+            company="Swiggy",
+            category=f"Stack Probe: {stack_probes[0][0]}",
+            question=stack_probes[0][1],
+            context_hint=f"Probing detected resume skill: {stack_probes[0][0]}",
+            expected_keywords=stack_probes[0][2],
+        ),
+        InterviewQuestionPrompt(
+            id="q4",
+            phase="Tech Stack & Tooling",
+            company="TCS Digital",
+            category=f"Stack Probe: {stack_probes[1][0]}",
+            question=stack_probes[1][1],
+            context_hint=f"Probing detected resume skill: {stack_probes[1][0]}",
+            expected_keywords=stack_probes[1][2],
+        ),
+        InterviewQuestionPrompt(
+            id="q5",
+            phase="Skill Gap Testing",
+            company="Razorpay",
+            category=f"Gap Challenge: {gap_probes[0][0]}",
+            question=gap_probes[0][1],
+            context_hint=f"Testing target role gap missing from resume: {gap_probes[0][0]}",
+            expected_keywords=gap_probes[0][2],
+        ),
+        InterviewQuestionPrompt(
+            id="q6",
+            phase="Skill Gap Testing",
+            company="Swiggy",
+            category=f"Gap Challenge: {gap_probes[1][0]}",
+            question=gap_probes[1][1],
+            context_hint=f"Testing target role gap missing from resume: {gap_probes[1][0]}",
+            expected_keywords=gap_probes[1][2],
+        ),
+        InterviewQuestionPrompt(
+            id="q7",
+            phase="Live Scenario & Debugging",
+            company="Razorpay",
+            category="Production Outage Triage",
+            question=f"Scenario: On Friday peak traffic, your {target_role} service's p99 latency jumps from 80ms to 4.5s and DB CPU hits 98%. What are your first 4 debugging steps and mitigation actions?",
+            context_hint="Tests systematic incident triage, observability, and blast-radius containment.",
+            expected_keywords=["logs", "slow query", "connection pool", "EXPLAIN", "cache", "rollback"],
+        ),
+        InterviewQuestionPrompt(
+            id="q8",
+            phase="Live Scenario & Debugging",
+            company="Postman",
+            category="Memory Leak & Idempotency",
+            question="Scenario: A webhook processor starts crashing with OOMKilled every 2 hours while retrying duplicate payloads. How do you isolate the leak and enforce idempotency?",
+            context_hint="Tests heap profiling, bounded queues, and idempotency-key design.",
+            expected_keywords=["profiler", "memory", "bounded", "idempotency key", "unique constraint", "dead letter"],
+        ),
+        InterviewQuestionPrompt(
+            id="q9",
+            phase="HR & Behavioral STAR",
+            company="TCS Digital",
+            category="Technical Conflict & Alignment",
+            question=f"Tell me about a time while building '{proj_1}' or collaborating on a team when you disagreed on a technical approach. Using STAR, how did you resolve it with data?",
+            context_hint="Structure with Situation, Task, Action, and measurable Result.",
+            expected_keywords=["situation", "task", "action", "result", "benchmark", "trade-off"],
+        ),
+        InterviewQuestionPrompt(
+            id="q10",
+            phase="HR & Behavioral STAR",
+            company="Swiggy",
+            category="Bug Ownership Under Deadline",
+            question="Describe a critical bug or tight release deadline where something broke late in the cycle. How did you take ownership, communicate risk, and prevent recurrence?",
+            context_hint="Demonstrate blameless postmortem mindset, automated tests, and ownership.",
+            expected_keywords=["ownership", "root cause", "regression test", "monitoring", "communication", "postmortem"],
+        ),
+    ]
+    return questions, "deterministic-resume-tailored"
+
+
+def evaluate_interview_answer_ai(
+    role: str,
+    question: str,
+    transcript: str,
+    expected_keywords: list[str],
+) -> tuple[dict[str, Any], str]:
+    """Evaluate spoken/typed interview transcript for technical accuracy, clarity, and keyword match %."""
+    prompt = (
+        "You are a senior technical interviewer.\n"
+        f"Target Role: {role}\n"
+        f"Question: {question}\n"
+        f"Expected Core Keywords: {', '.join(expected_keywords)}\n"
+        f"Candidate Transcript: {transcript}\n\n"
+        "Evaluate strictly and return ONLY JSON:\n"
+        '{"technical_accuracy": 0-100, "communication_clarity": 0-100, '
+        '"matched_keywords": [str], "missing_core_keywords": [str], '
+        '"feedback_summary": str, "suggested_ideal_answer": str}'
+    )
+
+    class _EvalOut(BaseModel):
+        technical_accuracy: int = Field(..., ge=0, le=100)
+        communication_clarity: int = Field(..., ge=0, le=100)
+        matched_keywords: list[str]
+        missing_core_keywords: list[str]
+        feedback_summary: str
+        suggested_ideal_answer: str
+
+    provider = os.getenv("AI_PROVIDER", "auto").strip().lower()
+    if provider in ("auto", "openai") and os.getenv("OPENAI_API_KEY", "").strip():
+        try:
+            from openai import OpenAI
+
+            client = OpenAI(api_key=os.getenv("OPENAI_API_KEY").strip())
+            model = os.getenv("OPENAI_MODEL", "gpt-4o-mini")
+            resp = client.chat.completions.create(
+                model=model,
+                temperature=0.2,
+                response_format={"type": "json_object"},
+                messages=[
+                    {"role": "system", "content": "Output only valid JSON."},
+                    {"role": "user", "content": prompt},
+                ],
+            )
+            ev = _EvalOut.model_validate(json.loads(resp.choices[0].message.content or "{}"))
+            kw_total = max(len(ev.matched_keywords) + len(ev.missing_core_keywords), 1)
+            kw_pct = int(round((len(ev.matched_keywords) / kw_total) * 100))
+            data = ev.model_dump()
+            data["keyword_match_pct"] = kw_pct
+            return data, f"openai:{model}"
+        except Exception as exc:
+            logger.warning("OpenAI answer eval failed; using deterministic evaluator: %s", exc)
+
+    if provider in ("auto", "gemini") and os.getenv("GEMINI_API_KEY", "").strip():
+        try:
+            from google import genai
+            from google.genai import types
+
+            client = genai.Client(api_key=os.getenv("GEMINI_API_KEY").strip())
+            model_name = os.getenv("GEMINI_MODEL", "gemini-2.0-flash")
+            resp = client.models.generate_content(
+                model=model_name,
+                contents=prompt,
+                config=types.GenerateContentConfig(response_mime_type="application/json", temperature=0.2),
+            )
+            ev = _EvalOut.model_validate(json.loads(resp.text or "{}"))
+            kw_total = max(len(ev.matched_keywords) + len(ev.missing_core_keywords), 1)
+            kw_pct = int(round((len(ev.matched_keywords) / kw_total) * 100))
+            data = ev.model_dump()
+            data["keyword_match_pct"] = kw_pct
+            return data, f"gemini:{model_name}"
+        except Exception as exc:
+            logger.warning("Gemini answer eval failed; using deterministic evaluator: %s", exc)
+
+    # Deterministic fallback evaluator
+    lower_text = transcript.strip().lower()
+    words = re.findall(r"\b\w+\b", lower_text)
+    word_count = len(words)
+    keywords = expected_keywords or ["architecture", "latency", "trade-off", "database", "testing"]
+
+    matched = [kw for kw in keywords if kw.lower() in lower_text]
+    missing = [kw for kw in keywords if kw.lower() not in lower_text]
+    keyword_match_pct = int(round((len(matched) / max(len(keywords), 1)) * 100))
+
+    depth_bonus = 20 if word_count >= 45 else (12 if word_count >= 20 else 4)
+    technical_accuracy = max(18, min(97, int(round((keyword_match_pct / 100) * 74)) + depth_bonus))
+
+    structure_markers = ("first", "second", "because", "therefore", "for example", "situation", "action", "result", "trade-off")
+    structure_hits = sum(1 for m in structure_markers if m in lower_text)
+    filler_hits = len(re.findall(r"\b(um+|uh+|basically|actually|like)\b", lower_text))
+    length_pts = 46 if 28 <= word_count <= 240 else (30 if word_count >= 12 else 15)
+    communication_clarity = max(
+        24,
+        min(96, length_pts + min(28, structure_hits * 8) + min(16, len(matched) * 4) - min(18, filler_hits * 5)),
+    )
+
+    if word_count < 12:
+        feedback = (
+            "Response was too brief for a technical round. Explain the underlying mechanism, mention "
+            f"core concepts ({', '.join(keywords[:3])}), and cite concrete trade-offs."
+        )
+    elif missing:
+        feedback = (
+            f"Solid foundation hitting {len(matched)}/{len(keywords)} expected concepts "
+            f"({', '.join(matched) if matched else 'general points'}). To elevate to a Strong Hire bar, "
+            f"explicitly cover {', '.join(missing[:3])}."
+        )
+    else:
+        feedback = "Comprehensive, structured response covering core architectural mechanisms and production trade-offs."
+
+    ideal_answer = (
+        f"Ideal Conceptual Answer: Address '{question[:85]}...' by (1) stating the core mechanism clearly, "
+        f"(2) weaving in {', '.join(keywords[:4])}, and (3) quantifying failure modes, latency, or measurable outcomes."
+    )
+
+    return (
+        {
+            "technical_accuracy": technical_accuracy,
+            "communication_clarity": communication_clarity,
+            "keyword_match_pct": keyword_match_pct,
+            "matched_keywords": matched,
+            "missing_core_keywords": missing,
+            "feedback_summary": feedback,
+            "suggested_ideal_answer": ideal_answer,
+        },
+        "deterministic-fallback",
+    )

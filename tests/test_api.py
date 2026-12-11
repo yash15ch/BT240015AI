@@ -423,3 +423,22 @@ def test_career_guidance_skills_and_copilot_flow(client: TestClient) -> None:
     del_resp = client.delete("/api/copilot/history", headers=headers)
     assert del_resp.status_code == 200
     assert client.get("/api/copilot/history", headers=headers).json() == []
+
+    # 4. API-powered study output for Career Plan / Skill Tracker / Roadmap links
+    learn_resp = client.post(
+        "/api/copilot/learn-resource",
+        headers=headers,
+        json={
+            "topic": "Redis",
+            "category": "skill",
+            "role": "Python Backend Developer",
+            "context": "Razorpay requirement",
+            "scan_id": scan_id,
+        },
+    )
+    assert learn_resp.status_code == 200
+    learn_data = learn_resp.json()
+    assert learn_data["topic"] == "Redis"
+    assert len(learn_data["key_concepts"]) >= 3
+    assert learn_data["code_or_example"]
+    assert learn_data["sample_interview_qa"]["question"]

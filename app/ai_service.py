@@ -1166,7 +1166,7 @@ def build_skill_seed_items(
             skill,
             (
                 f"Complete a hands-on {skill} mini-module and add measurable benchmark metrics to your resume.",
-                f"https://roadmap.sh/{re.sub(r'[^a-z0-9]+', '-', skill.lower()).strip('-') or 'backend'}",
+                f"https://www.geeksforgeeks.org/?s={skill.replace(' ', '+')}",
             ),
         )
         items.append(
@@ -1458,3 +1458,236 @@ def run_career_copilot_chat(
         f"3. **Next Concrete Step:** Mark your top skill as *In Progress* in the Skill Development tracker, practice 10 targeted LeetCode questions from Placement Roadmap, and run a 10-question `/mock-interview` round."
     )
     return reply, "deterministic-fallback"
+
+
+def _resolve_verified_doc_url(topic: str) -> str | None:
+    """Return a clean verified official doc URL when applicable, otherwise None."""
+    lower = topic.lower()
+    mapping = [
+        ("redis", "https://redis.io/docs/latest/"),
+        ("docker", "https://docs.docker.com/get-started/"),
+        ("kubernetes", "https://kubernetes.io/docs/concepts/overview/"),
+        ("kafka", "https://kafka.apache.org/documentation/"),
+        ("postgres", "https://www.postgresql.org/docs/current/indexes.html"),
+        ("sql", "https://www.postgresql.org/docs/current/sql.html"),
+        ("fastapi", "https://fastapi.tiangolo.com/tutorial/"),
+        ("django", "https://docs.djangoproject.com/en/stable/"),
+        ("flask", "https://flask.palletsprojects.com/en/stable/"),
+        ("python", "https://docs.python.org/3/tutorial/"),
+        ("react", "https://react.dev/learn"),
+        ("next.js", "https://nextjs.org/docs"),
+        ("typescript", "https://www.typescriptlang.org/docs/"),
+        ("javascript", "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide"),
+        ("node", "https://nodejs.org/en/learn/getting-started/introduction-to-nodejs"),
+        ("pytest", "https://docs.pytest.org/en/stable/"),
+        ("unit test", "https://docs.pytest.org/en/stable/"),
+        ("jwt", "https://jwt.io/introduction"),
+        ("oauth", "https://jwt.io/introduction"),
+        ("graphql", "https://graphql.org/learn/"),
+        ("aws", "https://docs.aws.amazon.com/"),
+        ("git", "https://git-scm.com/doc"),
+        ("leetcode", "https://leetcode.com/problemset/"),
+        ("system design", "https://github.com/donnemartin/system-design-primer"),
+        ("microservice", "https://microservices.io/patterns/index.html"),
+    ]
+    for kw, url in mapping:
+        if kw in lower:
+            return url
+    return None
+
+
+def generate_topic_study_guide(
+    topic: str,
+    category: str,
+    target_role: str,
+    context: str | None = None,
+    detected_skills: list[str] | None = None,
+    missing_gaps: list[str] | None = None,
+) -> tuple[dict[str, Any], str]:
+    """Generate an interactive API study guide + code/example + Q&A for any topic or link."""
+
+    class _TopicQAOut(BaseModel):
+        question: str
+        answer: str
+
+    class _TopicGuideOut(BaseModel):
+        summary: str
+        why_it_matters: str
+        key_concepts: list[str]
+        code_or_example: str
+        practice_task: str
+        sample_interview_qa: _TopicQAOut
+
+    provider = os.getenv("AI_PROVIDER", "auto").strip().lower()
+    gemini_key = os.getenv("GEMINI_API_KEY", "").strip()
+    openai_key = os.getenv("OPENAI_API_KEY", "").strip()
+
+    prompt = (
+        "You are CareerCoPilot's Senior Technical Mentor.\n"
+        f"Topic / Deliverable Clicked: {topic}\n"
+        f"Category: {category}\n"
+        f"Candidate Target Role: {target_role}\n"
+        f"Extra Context: {context or 'Placement preparation'}\n"
+        f"Candidate Existing Skills: {detected_skills or []}\n"
+        f"Candidate Missing Gaps: {missing_gaps or []}\n\n"
+        "Generate a practical, immediately usable study & implementation output for this exact topic:\n"
+        "1. summary: 2 clear sentences explaining what this is and how it works.\n"
+        "2. why_it_matters: Why target companies (Razorpay, Swiggy, Postman, TCS Digital) test this for this role.\n"
+        "3. key_concepts: 4 concise bullet points covering core patterns, edge cases, and production trade-offs.\n"
+        "4. code_or_example: A clean, practical code snippet, architecture pattern, or worked DSA/XYZ example (6-16 lines).\n"
+        "5. practice_task: One concrete 30-minute exercise the candidate can build or solve right now.\n"
+        "6. sample_interview_qa: One realistic interview question + crisp 3-sentence model answer.\n"
+        'Return ONLY JSON matching: {"summary": str, "why_it_matters": str, '
+        '"key_concepts": [str], "code_or_example": str, "practice_task": str, '
+        '"sample_interview_qa": {"question": str, "answer": str}}'
+    )
+
+    verified_doc = _resolve_verified_doc_url(topic)
+
+    if provider in ("auto", "gemini") and gemini_key:
+        from google import genai
+        from google.genai import types
+
+        client = genai.Client(api_key=gemini_key)
+        for model_name in _gemini_model_candidates():
+            try:
+                resp = client.models.generate_content(
+                    model=model_name,
+                    contents=prompt,
+                    config=types.GenerateContentConfig(response_mime_type="application/json", temperature=0.25),
+                )
+                validated = _TopicGuideOut.model_validate(_parse_json_safe(resp.text or "{}"))
+                data = validated.model_dump()
+                data["official_doc_url"] = verified_doc
+                return data, f"gemini:{model_name}"
+            except Exception as exc:
+                logger.warning("Gemini topic guide failed on %s: %s", model_name, exc)
+
+    if provider in ("auto", "openai") and openai_key:
+        try:
+            from openai import OpenAI
+
+            client = OpenAI(api_key=openai_key)
+            model = os.getenv("OPENAI_MODEL", "gpt-4o-mini")
+            resp = client.chat.completions.create(
+                model=model,
+                temperature=0.25,
+                response_format={"type": "json_object"},
+                messages=[
+                    {"role": "system", "content": "Output only valid JSON."},
+                    {"role": "user", "content": prompt},
+                ],
+            )
+            validated = _TopicGuideOut.model_validate(_parse_json_safe(resp.choices[0].message.content or "{}"))
+            data = validated.model_dump()
+            data["official_doc_url"] = verified_doc
+            return data, f"openai:{model}"
+        except Exception as exc:
+            logger.warning("OpenAI topic guide failed: %s", exc)
+
+    # Smart domain-tailored fallback output so clicking any link always delivers real content
+    lower = topic.lower()
+    if "redis" in lower or "cach" in lower:
+        code_sample = (
+            "# Cache-aside + TTL jitter in FastAPI\n"
+            "val = redis_client.get(key)\n"
+            "if val is None:\n"
+            "    val = db.query_item(item_id)\n"
+            "    redis_client.setex(key, 300 + random.randint(0, 30), json.dumps(val))"
+        )
+        concepts = [
+            "Cache-aside vs write-through patterns and when to invalidate keys",
+            "TTL jitter prevents cache stampede / thundering herd spikes",
+            "Atomic Lua scripts / INCR+EXPIRE for distributed API rate limiting",
+            "Eviction policies: allkeys-lru vs volatile-lru under memory pressure",
+        ]
+        qa = {
+            "question": "How do you prevent cache stampede when a popular Redis key expires?",
+            "answer": "Add randomized TTL jitter so keys do not expire simultaneously, use single-flight/mutex locks on cache misses so only one worker recomputes the DB query, and serve stale-while-revalidate values briefly during refresh.",
+        }
+    elif "docker" in lower or "kubernetes" in lower or "ci/cd" in lower:
+        code_sample = (
+            "FROM python:3.11-slim AS builder\n"
+            "WORKDIR /app\n"
+            "COPY requirements.txt .\n"
+            "RUN pip install --no-cache-dir -r requirements.txt\n"
+            "COPY . .\n"
+            'CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]'
+        )
+        concepts = [
+            "Multi-stage Docker builds shrink image size and remove build tools from runtime",
+            "Always run containers as a non-root user with explicit HEALTHCHECK probes",
+            "Kubernetes Readiness vs Liveness probes prevent sending traffic to booting pods",
+            "CI pipelines should run pytest, linter, and container vulnerability scans before deploy",
+        ]
+        qa = {
+            "question": "What is the difference between a Kubernetes livenessProbe and readinessProbe?",
+            "answer": "A readinessProbe determines if a pod is ready to receive Service traffic (e.g., DB pool initialized), temporarily removing it from endpoints if it fails. A livenessProbe detects deadlocked processes and restarts the container when failing.",
+        }
+    elif any(k in lower for k in ("dsa", "leetcode", "sliding window", "hashmap", "tree", "graph", "dynamic programming")):
+        code_sample = (
+            "# Sliding Window Template (O(n) time, O(k) space)\n"
+            "left, seen, best = 0, {}, 0\n"
+            "for right, ch in enumerate(s):\n"
+            "    if ch in seen and seen[ch] >= left:\n"
+            "        left = seen[ch] + 1\n"
+            "    seen[ch] = right\n"
+            "    best = max(best, right - left + 1)"
+        )
+        concepts = [
+            "Identify window invariants or state transitions before coding",
+            "Use HashMaps/Sets to turn O(n^2) nested lookups into O(n) amortized scans",
+            "State exact time & space complexity and test empty/single-element edge cases",
+            "Track solved patterns (Sliding Window, BFS/DFS, Topological Sort, Heap, 1D/2D DP)",
+        ]
+        qa = {
+            "question": "When should you pick a Sliding Window over Two Pointers or Prefix Sums?",
+            "answer": "Use Sliding Window for contiguous subarray/substring optimization over monotonic constraints (all non-negative sums or distinct counts). When negative numbers break monotonicity, switch to Prefix Sum + HashMap.",
+        }
+    elif any(k in lower for k in ("sql", "postgres", "dbms", "index")):
+        code_sample = (
+            "CREATE INDEX CONCURRENTLY idx_orders_user_created\n"
+            "ON orders (user_id, created_at DESC);\n\n"
+            "EXPLAIN ANALYZE SELECT * FROM orders\n"
+            "WHERE user_id = 42 ORDER BY created_at DESC LIMIT 20;"
+        )
+        concepts = [
+            "Composite B-Tree column order matters: equality columns first, range/sort columns next",
+            "Use EXPLAIN ANALYZE to spot expensive Seq Scans and sort spills",
+            "Prevent N+1 queries using eager joins / SQLAlchemy selectinload",
+            "Understand ACID isolation levels (Read Committed vs Serializable) and deadlocks",
+        ]
+        qa = {
+            "question": "Why does an index on (a, b) speed up WHERE a = 1 AND b > 5, but not WHERE b > 5 alone?",
+            "answer": "B-Tree indexes sort keys lexicographically by the leading column first. Filtering only on the trailing column cannot narrow the leading key range, so the planner usually falls back to a sequential scan.",
+        }
+    else:
+        code_sample = (
+            f"# Production {topic} checklist for {target_role}\n"
+            "1. Define clear input/output contracts & validation\n"
+            "2. Add structured logging, timeouts, and error handling\n"
+            "3. Benchmark p95 latency / test coverage before committing"
+        )
+        concepts = [
+            f"Understand core architecture and failure modes of {topic}",
+            f"Align implementation choices with {target_role} scalability & reliability standards",
+            "Measure before optimizing: benchmark latency, throughput, and memory impact",
+            "Prepare a 90-second story tying this concept to one of your resume projects",
+        ]
+        qa = {
+            "question": f"How have you applied {topic} (or how would you design it) in a production {target_role} system?",
+            "answer": f"Start by explaining the concrete bottleneck {topic} solves, describe the trade-offs (latency vs consistency/complexity), and cite a measurable metric or benchmark from your implementation.",
+        }
+
+    return (
+        {
+            "summary": f"Focused placement study module for '{topic}' calibrated for {target_role}.",
+            "why_it_matters": f"Frequently tested in {target_role} technical rounds at startups and product scale-ups ({context or 'Core Skill & System Design'}).",
+            "key_concepts": concepts,
+            "code_or_example": code_sample,
+            "practice_task": f"Build or solve one concrete {topic} example in 30 minutes and summarize the measurable result in a Google XYZ resume bullet.",
+            "sample_interview_qa": qa,
+            "official_doc_url": verified_doc,
+        },
+        "deterministic-fallback",
+    )

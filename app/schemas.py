@@ -405,3 +405,36 @@ class CopilotChatResponse(BaseModel):
     user_message: CopilotMessageOut
     assistant_message: CopilotMessageOut
     context_used: List[str]
+
+
+class TopicGuideRequest(BaseModel):
+    """Request for an interactive API-generated topic/skill study output."""
+
+    topic: str = Field(..., min_length=1, max_length=300)
+    category: str = Field(default="skill", max_length=60)
+    role: str = Field(default="Python Backend Developer", min_length=2, max_length=120)
+    context: Optional[str] = Field(default=None, max_length=600)
+    scan_id: Optional[int] = None
+
+
+class TopicGuideQA(BaseModel):
+    """Sample interview question and concise model answer for a studied topic."""
+
+    question: str
+    answer: str
+
+
+class TopicGuideResponse(BaseModel):
+    """Complete API-generated learning output so users never hit broken external links."""
+
+    topic: str
+    category: str
+    target_role: str
+    ai_mode: str
+    summary: str
+    why_it_matters: str
+    key_concepts: List[str]
+    code_or_example: str
+    practice_task: str
+    sample_interview_qa: TopicGuideQA
+    official_doc_url: Optional[str] = None

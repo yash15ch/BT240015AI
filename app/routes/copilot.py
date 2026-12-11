@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 from app.ai_service import (
     build_skill_seed_items,
     generate_career_guidance,
+    generate_topic_study_guide,
     run_career_copilot_chat,
 )
 from app.database import get_db
@@ -25,6 +26,8 @@ from app.schemas import (
     CopilotMessageOut,
     SkillProgressOut,
     SkillStatusUpdateRequest,
+    TopicGuideRequest,
+    TopicGuideResponse,
 )
 from app.security import get_current_user
 
@@ -324,3 +327,33 @@ def clear_copilot_history(
     db.query(CopilotMessage).filter(CopilotMessage.user_id == current_user.id).delete()
     db.commit()
     return {"cleared": True}
+
+
+@router.post("/learn-resource", response_model=TopicGuideResponse)
+def generate_resource_output(
+    payload: TopicGuideRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> TopicGuideResponse:
+    """Run any Career Plan, Skill Tracker, or Roadmap link through the AI API to return structured output."""
+    ctx = _load_candidate_context(
+        user_id=current_user.id,
+        role=payload.role.strip(),
+        scan_id=payload.scan_id,
+        db=db,
+    )
+    guide, ai_mode = generate_topic_study_guide(
+        topic=payload.topic.strip(),
+        category=payload.category.strip(),
+        target_role=ctx["target_role"],
+        context=payload.context,
+        detected_skills=ctx["detected_skills"],
+        missing_gaps=ctx["missing_gaps"],
+    )
+    return TopicGuideResponse(
+        topic=payload.topic.strip(),
+        category=payload.category.strip(),
+        target_role=ctx["target_role"],
+        ai_mode=ai_mode,
+        **guide,
+    )

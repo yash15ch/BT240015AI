@@ -7,7 +7,10 @@ import re
 from typing import Any
 from urllib.parse import quote_plus
 
+from dotenv import load_dotenv
 from pydantic import BaseModel, Field
+
+load_dotenv(override=False)
 
 from app.schemas import (
     AnalysisResult,
@@ -510,21 +513,96 @@ def _enforce_official_career_urls(result: AnalysisResult) -> AnalysisResult:
     return result
 
 
-def _build_llm_prompt(resume_text: str, target_role: str) -> str:
-    """Construct strict JSON instructions for OpenAI or Gemini structured generation."""
-    schema_json = json.dumps(AnalysisResult.model_json_schema(), indent=2)
+def _parse_json_safe(raw_text: str) -> dict[str, Any]:
+    """Parse JSON safely even if wrapped in markdown code fences."""
+    cleaned = (raw_text or "{}").strip()
+    if cleaned.startswith("```"):
+        cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", cleaned, flags=re.IGNORECASE | re.DOTALL).strip()
+    return json.loads(cleaned)
+
+
+def _gemini_model_candidates() -> list[str]:
+    """Return ordered deduplicated Gemini models supported on current free/paid tiers."""
+    primary = os.getenv("GEMINI_MODEL", "gemini-3-flash-preview").strip() or "gemini-3-flash-preview"
+    fallbacks = [
+        "gemini-3-flash-preview",
+        "gemini-flash-lite-latest",
+        "gemini-flash-latest",
+        "gemini-3.1-flash-lite",
+        "gemini-3.1-flash-lite-preview",
+    ]
+    return list(dict.fromkeys([primary, *fallbacks]))
+
+
+def _fetch_live_google_market_context(client: Any, model_name: str, target_role: str) -> str:
+    """Use Google Gemini + Google Search Grounding when explicitly enabled."""
+    if os.getenv("ENABLE_GOOGLE_SEARCH", "false").strip().lower() != "true":
+        return ""
+    try:
+        from google.genai import types
+
+        search_prompt = (
+            f"Search current 2026 hiring requirements, top in-demand technical skills, and recent "
+            f"interview patterns for '{target_role}' roles in India (including Razorpay, Swiggy, Postman, TCS Digital). "
+            "Summarize concisely in 6 bullet points."
+        )
+        resp = client.models.generate_content(
+            model=model_name,
+            contents=search_prompt,
+            config=types.GenerateContentConfig(
+                tools=[types.Tool(google_search=types.GoogleSearch())],
+                temperature=0.2,
+            ),
+        )
+        return (resp.text or "").strip()[:1800]
+    except Exception as exc:
+        logger.info("Google Search Grounding skipped (%s); continuing with standard Gemini call.", exc)
+        return ""
+
+
+def get_active_ai_status() -> str:
+    """Report which AI mode is currently configured in environment variables."""
+    provider = os.getenv("AI_PROVIDER", "auto").strip().lower()
+    if provider in ("auto", "openai") and os.getenv("OPENAI_API_KEY", "").strip():
+        return f"openai:{os.getenv('OPENAI_MODEL', 'gpt-4o-mini')}"
+    if provider in ("auto", "gemini") and os.getenv("GEMINI_API_KEY", "").strip():
+        model_name = os.getenv("GEMINI_MODEL", "gemini-3-flash-preview")
+        suffix = "+google-search" if os.getenv("ENABLE_GOOGLE_SEARCH", "false").strip().lower() == "true" else ""
+        return f"gemini:{model_name}{suffix}"
+    return "deterministic-fallback"
+
+
+def _build_llm_prompt(resume_text: str, target_role: str, live_market_context: str = "") -> str:
+    """Construct compact JSON instructions for fast, reliable OpenAI or Gemini generation."""
+    compact_schema = (
+        '{"ats_score": 0-100, "score_summary": str, "candidate_summary": str, '
+        '"detected_projects": [str], '
+        '"skill_matrix": {"detected_skills": [str], "missing_gaps": [str]}, '
+        '"company_matches": [{"company": str, "archetype": str, "industry": str, "match_score": 0-100, '
+        '"why_you_fit": [str], "critical_gaps": [str], "direct_apply_url": str, "linkedin_alumni_url": str}], '
+        '"placement_roadmap": {"dsa_must_dos": [{"topic": str, "priority": "High|Medium", "details": str, "practice_targets": [str]}], '
+        '"core_cs_subjects": [{"topic": str, "priority": str, "details": str, "practice_targets": [str]}], '
+        '"system_design_essentials": [{"topic": str, "priority": str, "details": str, "practice_targets": [str]}]}, '
+        '"cold_outreach_emails": [{"target_company": str, "subject": str, "body": str, "word_count": int}], '
+        '"xyz_optimizations": [{"original_line": str, "weakness_reason": str, "rewritten_xyz": str, "impact_tags": [str]}], '
+        '"mock_interviews": [{"company": str, "category": str, "difficulty": "Medium|Hard", "question": str, "conceptual_hint": str}], '
+        '"ai_mode": "gemini"}'
+    )
+    market_block = (
+        f"\nLIVE GOOGLE SEARCH MARKET CONTEXT:\n{live_market_context}\n"
+        if live_market_context
+        else ""
+    )
     return (
-        "You are CareerCoPilot, an expert technical recruiter and ATS placement strategist.\n"
-        f"Analyze the following resume for the target role: '{target_role}'.\n"
-        "Include company_matches for Razorpay (https://razorpay.com/jobs/), "
-        "Swiggy (https://careers.swiggy.com/), Postman (https://www.postman.com/company/careers/), "
-        "and TCS Digital (https://www.tcs.com/careers) with direct_apply_url set strictly to those official portals.\n"
-        "Include 3 Google XYZ bullet rewrites following: 'Accomplished [X] as measured by [Y], by doing [Z]'.\n"
-        "Include ~120-word cold_outreach_emails referencing actual projects from the resume.\n"
-        "Return ONLY valid JSON conforming strictly to this JSON Schema:\n"
-        f"{schema_json}\n\n"
-        "RESUME TEXT:\n"
-        f"{resume_text[:12000]}"
+        "You are CareerCoPilot, an expert technical recruiter and ATS strategist.\n"
+        f"Analyze this resume concisely for '{target_role}'. Keep descriptions crisp (1-2 sentences).\n"
+        "Include company_matches for Razorpay (https://razorpay.com/jobs/), Swiggy (https://careers.swiggy.com/), "
+        "Postman (https://www.postman.com/company/careers/), and TCS Digital (https://www.tcs.com/careers) with exact official direct_apply_url.\n"
+        "Include 3 roadmap topics per section, 3 Google XYZ rewrites ('Accomplished [X] as measured by [Y], by doing [Z]'), "
+        "3 cold_outreach_emails (~110 words each), and 4 mock_interviews.\n"
+        f"{market_block}"
+        f"Return ONLY valid JSON matching:\n{compact_schema}\n\n"
+        f"RESUME:\n{resume_text[:8000]}"
     )
 
 
@@ -557,30 +635,31 @@ def _try_openai_analysis(resume_text: str, target_role: str) -> AnalysisResult |
 
 
 def _try_gemini_analysis(resume_text: str, target_role: str) -> AnalysisResult | None:
-    """Attempt structured analysis via Google GenAI SDK if GEMINI_API_KEY is configured."""
+    """Attempt structured analysis via Google GenAI SDK with model fallback."""
     api_key = os.getenv("GEMINI_API_KEY", "").strip()
     if not api_key:
         return None
-    try:
-        from google import genai
-        from google.genai import types
+    from google import genai
+    from google.genai import types
 
-        client = genai.Client(api_key=api_key)
-        model_name = os.getenv("GEMINI_MODEL", "gemini-2.0-flash")
-        response = client.models.generate_content(
-            model=model_name,
-            contents=_build_llm_prompt(resume_text, target_role),
-            config=types.GenerateContentConfig(
-                response_mime_type="application/json",
-                temperature=0.2,
-            ),
-        )
-        parsed = json.loads(response.text or "{}")
-        parsed["ai_mode"] = f"gemini:{model_name}"
-        return AnalysisResult.model_validate(parsed)
-    except Exception as exc:
-        logger.warning("Gemini analysis failed; falling back to deterministic engine: %s", exc)
-        return None
+    client = genai.Client(api_key=api_key)
+    for model_name in _gemini_model_candidates():
+        try:
+            live_context = _fetch_live_google_market_context(client, model_name, target_role)
+            response = client.models.generate_content(
+                model=model_name,
+                contents=_build_llm_prompt(resume_text, target_role, live_market_context=live_context),
+                config=types.GenerateContentConfig(
+                    response_mime_type="application/json",
+                    temperature=0.2,
+                ),
+            )
+            parsed = _parse_json_safe(response.text or "{}")
+            parsed["ai_mode"] = f"gemini:{model_name}+google-search" if live_context else f"gemini:{model_name}"
+            return AnalysisResult.model_validate(parsed)
+        except Exception as exc:
+            logger.warning("Gemini model %s failed; trying next fallback: %s", model_name, exc)
+    return None
 
 
 def analyze_resume(resume_text: str, target_role: str) -> AnalysisResult:
@@ -724,22 +803,22 @@ def generate_resume_tailored_interview_questions(
             logger.warning("OpenAI 10-Q interview gen failed; using resume parser fallback: %s", exc)
 
     if provider in ("auto", "gemini") and os.getenv("GEMINI_API_KEY", "").strip():
-        try:
-            from google import genai
-            from google.genai import types
+        from google import genai
+        from google.genai import types
 
-            client = genai.Client(api_key=os.getenv("GEMINI_API_KEY").strip())
-            model_name = os.getenv("GEMINI_MODEL", "gemini-2.0-flash")
-            resp = client.models.generate_content(
-                model=model_name,
-                contents=prompt,
-                config=types.GenerateContentConfig(response_mime_type="application/json", temperature=0.25),
-            )
-            parsed = _QWrapper.model_validate(json.loads(resp.text or "{}"))
-            if len(parsed.questions) >= 8:
-                return parsed.questions[:10], f"gemini:{model_name}"
-        except Exception as exc:
-            logger.warning("Gemini 10-Q interview gen failed; using resume parser fallback: %s", exc)
+        client = genai.Client(api_key=os.getenv("GEMINI_API_KEY").strip())
+        for model_name in _gemini_model_candidates():
+            try:
+                resp = client.models.generate_content(
+                    model=model_name,
+                    contents=prompt,
+                    config=types.GenerateContentConfig(response_mime_type="application/json", temperature=0.25),
+                )
+                parsed = _QWrapper.model_validate(_parse_json_safe(resp.text or "{}"))
+                if len(parsed.questions) >= 8:
+                    return parsed.questions[:10], f"gemini:{model_name}"
+            except Exception as exc:
+                logger.warning("Gemini 10-Q interview gen failed on %s: %s", model_name, exc)
 
     # Deterministic Deep Resume-Tailored 10-Question Generator
     stack_probes: list[tuple[str, str, list[str]]] = []
@@ -914,25 +993,25 @@ def evaluate_interview_answer_ai(
             logger.warning("OpenAI answer eval failed; using deterministic evaluator: %s", exc)
 
     if provider in ("auto", "gemini") and os.getenv("GEMINI_API_KEY", "").strip():
-        try:
-            from google import genai
-            from google.genai import types
+        from google import genai
+        from google.genai import types
 
-            client = genai.Client(api_key=os.getenv("GEMINI_API_KEY").strip())
-            model_name = os.getenv("GEMINI_MODEL", "gemini-2.0-flash")
-            resp = client.models.generate_content(
-                model=model_name,
-                contents=prompt,
-                config=types.GenerateContentConfig(response_mime_type="application/json", temperature=0.2),
-            )
-            ev = _EvalOut.model_validate(json.loads(resp.text or "{}"))
-            kw_total = max(len(ev.matched_keywords) + len(ev.missing_core_keywords), 1)
-            kw_pct = int(round((len(ev.matched_keywords) / kw_total) * 100))
-            data = ev.model_dump()
-            data["keyword_match_pct"] = kw_pct
-            return data, f"gemini:{model_name}"
-        except Exception as exc:
-            logger.warning("Gemini answer eval failed; using deterministic evaluator: %s", exc)
+        client = genai.Client(api_key=os.getenv("GEMINI_API_KEY").strip())
+        for model_name in _gemini_model_candidates():
+            try:
+                resp = client.models.generate_content(
+                    model=model_name,
+                    contents=prompt,
+                    config=types.GenerateContentConfig(response_mime_type="application/json", temperature=0.2),
+                )
+                ev = _EvalOut.model_validate(_parse_json_safe(resp.text or "{}"))
+                kw_total = max(len(ev.matched_keywords) + len(ev.missing_core_keywords), 1)
+                kw_pct = int(round((len(ev.matched_keywords) / kw_total) * 100))
+                data = ev.model_dump()
+                data["keyword_match_pct"] = kw_pct
+                return data, f"gemini:{model_name}"
+            except Exception as exc:
+                logger.warning("Gemini answer eval failed on %s: %s", model_name, exc)
 
     # Deterministic fallback evaluator
     lower_text = transcript.strip().lower()

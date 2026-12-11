@@ -92,6 +92,24 @@ class AptitudeSubmission(Base):
     owner: Mapped["User"] = relationship("User", back_populates="aptitude_submissions")
 
 
+class AptitudeExamSession(Base):
+    """Server-side answer key store for dynamically generated 20-Q aptitude exams."""
+
+    __tablename__ = "aptitude_exam_sessions"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, index=True)
+    user_id: Mapped[int] = mapped_column(
+        Integer,
+        ForeignKey("users.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    role: Mapped[str] = mapped_column(String(120), nullable=False)
+    ai_mode: Mapped[str] = mapped_column(String(64), default="deterministic-fallback", nullable=False)
+    answer_key: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
 class MockInterviewSession(Base):
     """Persisted AI video mock interview session with questions, transcripts, and AI feedback."""
 

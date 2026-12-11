@@ -182,9 +182,11 @@ class AptitudeQuestionOut(BaseModel):
 class AptitudeQuestionSet(BaseModel):
     """Timed Round-1 online assessment payload."""
 
+    exam_id: Optional[str] = None
     role: str
     duration_seconds: int
     company_style: str
+    ai_mode: str = "deterministic-fallback"
     questions: List[AptitudeQuestionOut]
 
 
@@ -198,6 +200,7 @@ class AptitudeAnswerItem(BaseModel):
 class AptitudeSubmissionRequest(BaseModel):
     """Payload submitted when finishing or auto-submitting the 20-question aptitude test."""
 
+    exam_id: Optional[str] = None
     role: str = Field(..., min_length=2, max_length=120)
     answers: List[AptitudeAnswerItem]
     tab_violations: int = Field(default=0, ge=0)
@@ -255,6 +258,7 @@ class InterviewQuestionSet(BaseModel):
     role: str
     source_scan_id: Optional[int] = None
     personalized_for: str
+    ai_mode: str = "deterministic-fallback"
     questions: List[InterviewQuestionPrompt]
 
 

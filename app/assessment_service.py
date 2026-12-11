@@ -1,13 +1,21 @@
 """20-question 4-section Round-1 Aptitude & Technical Assessment bank and grading engine."""
 
+import logging
+import os
+import uuid
 from typing import Any
 
+from pydantic import BaseModel, Field
+
+from app.ai_service import _gemini_model_candidates, _parse_json_safe
 from app.schemas import (
     AptitudeAnswerItem,
     AptitudeQuestionOut,
     AptitudeQuestionSet,
     SectionBreakdownItem,
 )
+
+logger = logging.getLogger(__name__)
 
 TEST_DURATION_SECONDS = 1200  # 20 minutes
 
@@ -366,10 +374,72 @@ def _all_questions_by_id() -> dict[str, dict[str, Any]]:
     return {q["id"]: q for q in combined}
 
 
-def get_aptitude_question_set(role: str) -> AptitudeQuestionSet:
-    """Assemble a 20-question timed Round-1 assessment across 4 core sections."""
-    domain_key = _resolve_domain_key(role)
-    raw_questions = QUANT_BANK + LOGIC_BANK + VERBAL_BANK + DOMAIN_BANKS[domain_key]
+class _GeneratedMCQ(BaseModel):
+    id: str
+    section: str
+    difficulty: str
+    prompt: str
+    options: list[str] = Field(..., min_length=4, max_length=4)
+    correct_index: int = Field(..., ge=0, le=3)
+
+
+class _GeneratedExam(BaseModel):
+    questions: list[_GeneratedMCQ]
+
+
+def _try_gemini_aptitude_bank(role: str) -> tuple[list[dict[str, Any]], str] | None:
+    """Dynamically generate 20 fresh 4-section placement MCQs via Gemini API."""
+    provider = os.getenv("AI_PROVIDER", "auto").strip().lower()
+    api_key = os.getenv("GEMINI_API_KEY", "").strip()
+    if provider == "deterministic" or not api_key:
+        return None
+
+    prompt = (
+        "Generate exactly 20 fresh campus placement Round-1 MCQs (mimicking TCS NQT, Infosys SP, and Tech Startups) "
+        f"tailored to the target role '{role}'.\n"
+        "Use EXACTLY 5 questions for each of these 4 section names:\n"
+        "1. 'Quantitative Aptitude' (time/work, speed/distance, profit/loss, permutations, probability)\n"
+        "2. 'Logical & Analytical Reasoning' (sequences, syllogisms, coding-decoding, seating, blood relations)\n"
+        "3. 'Verbal Ability & Technical Comprehension' (grammar, technical vocabulary, short passage inference)\n"
+        f"4. 'Core Domain Fundamentals' (DBMS, OS, Computer Networks, and {role} technical fundamentals)\n"
+        "Each question must have a unique id ('q1'..'q20'), difficulty ('Easy'|'Medium'|'Hard'), exactly 4 options, and correct_index (0..3).\n"
+        'Return ONLY JSON: {"questions": [{"id": str, "section": str, "difficulty": str, "prompt": str, "options": [str, str, str, str], "correct_index": int}]}'
+    )
+
+    from google import genai
+    from google.genai import types
+
+    client = genai.Client(api_key=api_key)
+    for model_name in _gemini_model_candidates():
+        try:
+            resp = client.models.generate_content(
+                model=model_name,
+                contents=prompt,
+                config=types.GenerateContentConfig(response_mime_type="application/json", temperature=0.35),
+            )
+            parsed = _GeneratedExam.model_validate(_parse_json_safe(resp.text or "{}"))
+            if len(parsed.questions) == 20:
+                return [q.model_dump() for q in parsed.questions], f"gemini:{model_name}"
+        except Exception as exc:
+            logger.warning("Gemini aptitude generation failed on %s: %s", model_name, exc)
+    return None
+
+
+def get_aptitude_question_set(role: str) -> tuple[AptitudeQuestionSet, dict[str, dict[str, Any]]]:
+    """Assemble a 20-question timed Round-1 assessment (AI-generated when available) + server answer key."""
+    exam_id = str(uuid.uuid4())
+    generated = _try_gemini_aptitude_bank(role)
+    if generated is not None:
+        raw_questions, ai_mode = generated
+    else:
+        domain_key = _resolve_domain_key(role)
+        raw_questions = QUANT_BANK + LOGIC_BANK + VERBAL_BANK + DOMAIN_BANKS[domain_key]
+        ai_mode = "deterministic-fallback"
+
+    answer_key = {
+        q["id"]: {"section": q["section"], "correct_index": q["correct_index"]}
+        for q in raw_questions
+    }
 
     sanitized = [
         AptitudeQuestionOut(
@@ -381,11 +451,16 @@ def get_aptitude_question_set(role: str) -> AptitudeQuestionSet:
         )
         for q in raw_questions
     ]
-    return AptitudeQuestionSet(
-        role=role,
-        duration_seconds=TEST_DURATION_SECONDS,
-        company_style="TCS NQT / Infosys SP / Product Round-1 Simulator (20 MCQs)",
-        questions=sanitized,
+    return (
+        AptitudeQuestionSet(
+            exam_id=exam_id,
+            role=role,
+            duration_seconds=TEST_DURATION_SECONDS,
+            company_style="TCS NQT / Infosys SP / Product Round-1 Simulator (20 MCQs)",
+            ai_mode=ai_mode,
+            questions=sanitized,
+        ),
+        answer_key,
     )
 
 
@@ -393,28 +468,35 @@ def grade_aptitude_submission(
     role: str,
     answers: list[AptitudeAnswerItem],
     tab_violations: int,
+    dynamic_answer_key: dict[str, dict[str, Any]] | None = None,
 ) -> tuple[int, int, int, str, list[SectionBreakdownItem]]:
     """Grade 20 MCQ answers server-side and compute section accuracy + proctoring verdict."""
-    lookup = _all_questions_by_id()
-    domain_key = _resolve_domain_key(role)
-    expected_questions = QUANT_BANK + LOGIC_BANK + VERBAL_BANK + DOMAIN_BANKS[domain_key]
+    if dynamic_answer_key:
+        expected_items = [
+            {"id": qid, "section": meta["section"], "correct_index": meta["correct_index"]}
+            for qid, meta in dynamic_answer_key.items()
+        ]
+    else:
+        domain_key = _resolve_domain_key(role)
+        expected_items = QUANT_BANK + LOGIC_BANK + VERBAL_BANK + DOMAIN_BANKS[domain_key]
+
     answer_map = {a.question_id: a.selected_index for a in answers}
 
     section_stats: dict[str, dict[str, int]] = {}
     total_correct = 0
 
-    for q in expected_questions:
+    for q in expected_items:
         sec = q["section"]
         if sec not in section_stats:
             section_stats[sec] = {"correct": 0, "total": 0}
         section_stats[sec]["total"] += 1
 
         chosen = answer_map.get(q["id"])
-        if chosen is not None and chosen == lookup[q["id"]]["correct_index"]:
+        if chosen is not None and chosen == q["correct_index"]:
             total_correct += 1
             section_stats[sec]["correct"] += 1
 
-    total_questions = len(expected_questions)
+    total_questions = len(expected_items)
     overall_score = int(round((total_correct / max(total_questions, 1)) * 100))
 
     breakdown = [

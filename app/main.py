@@ -3,12 +3,16 @@
 import os
 from contextlib import asynccontextmanager
 
+from dotenv import load_dotenv
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 
-from app.database import Base, DATABASE_URL, engine
-from app.routes import assessment, auth, resume
+load_dotenv(override=False)
+
+from app.ai_service import get_active_ai_status  # noqa: E402
+from app.database import Base, DATABASE_URL, engine  # noqa: E402
+from app.routes import assessment, auth, resume  # noqa: E402
 
 
 def _ensure_sqlite_migrations() -> None:
@@ -66,5 +70,9 @@ app.include_router(assessment.router)
 
 @app.get("/api/health", tags=["System"])
 def health_check() -> dict[str, str]:
-    """Liveness check endpoint for container orchestration and monitoring."""
-    return {"status": "ok", "service": "CareerCoPilot API"}
+    """Liveness check endpoint reporting active AI engine status."""
+    return {
+        "status": "ok",
+        "service": "CareerCoPilot API",
+        "ai_engine": get_active_ai_status(),
+    }

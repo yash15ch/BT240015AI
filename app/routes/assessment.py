@@ -9,7 +9,7 @@ from app.ai_service import (
 )
 from app.assessment_service import get_aptitude_question_set, grade_aptitude_submission
 from app.database import get_db
-from app.models import AptitudeSubmission, MockInterviewSession, ResumeScan, User
+from app.models import AptitudeExamSession, AptitudeSubmission, MockInterviewSession, ResumeScan, User
 from app.schemas import (
     AptitudeQuestionSet,
     AptitudeSubmissionRequest,
@@ -30,10 +30,22 @@ router = APIRouter(prefix="/api/assessment", tags=["Proctored Assessment & Mock 
 @router.get("/aptitude-questions", response_model=AptitudeQuestionSet)
 def fetch_aptitude_questions(
     role: str = Query(default="Python Backend Developer", min_length=2, max_length=120),
-    _current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
 ) -> AptitudeQuestionSet:
-    """Return 20 section-wise MCQs (4 sections) for the 20-minute proctored assessment."""
-    return get_aptitude_question_set(role.strip())
+    """Return 20 section-wise MCQs (AI-generated when configured) and persist answer key server-side."""
+    clean_role = role.strip()
+    question_set, answer_key = get_aptitude_question_set(clean_role)
+    exam_record = AptitudeExamSession(
+        id=question_set.exam_id,
+        user_id=current_user.id,
+        role=clean_role,
+        ai_mode=question_set.ai_mode,
+        answer_key=answer_key,
+    )
+    db.add(exam_record)
+    db.commit()
+    return question_set
 
 
 @router.post("/aptitude-submit", response_model=AptitudeTestResultOut, status_code=status.HTTP_201_CREATED)
@@ -42,11 +54,25 @@ def submit_aptitude_assessment(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> AptitudeTestResultOut:
-    """Grade the 20-MCQ test, record tab-switch violations, and persist scorecard."""
+    """Grade the 20-MCQ test against stored exam key, record tab violations, and persist scorecard."""
+    dynamic_key = None
+    if payload.exam_id:
+        exam_session = (
+            db.query(AptitudeExamSession)
+            .filter(
+                AptitudeExamSession.id == payload.exam_id,
+                AptitudeExamSession.user_id == current_user.id,
+            )
+            .first()
+        )
+        if exam_session is not None:
+            dynamic_key = exam_session.answer_key
+
     score, correct_count, total_questions, proctoring_status, breakdown = grade_aptitude_submission(
         role=payload.role.strip(),
         answers=payload.answers,
         tab_violations=payload.tab_violations,
+        dynamic_answer_key=dynamic_key,
     )
 
     stored_payload = {
@@ -147,7 +173,7 @@ def generate_interview_questions(
     )
     detected_projects = scan.analysis_payload.get("detected_projects") if scan else None
 
-    questions, _mode = generate_resume_tailored_interview_questions(
+    questions, ai_mode = generate_resume_tailored_interview_questions(
         resume_text=resume_text,
         target_role=payload.role.strip(),
         detected_skills=detected_skills,
@@ -160,6 +186,7 @@ def generate_interview_questions(
         role=payload.role.strip(),
         source_scan_id=scan.id if scan else None,
         personalized_for=personalized_label,
+        ai_mode=ai_mode,
         questions=questions,
     )
 

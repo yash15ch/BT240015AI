@@ -349,3 +349,77 @@ def test_proctored_assessment_and_interview_flow(client: TestClient) -> None:
     assert int_hist.status_code == 200
     assert len(int_hist.json()) == 1
     assert len(int_hist.json()[0]["ai_feedback"]) == 2
+
+
+def test_career_guidance_skills_and_copilot_flow(client: TestClient) -> None:
+    headers = _register_and_get_headers(client, "copilot@example.com", "CoPilot Candidate")
+
+    # Upload resume so guidance and copilot have full context
+    scan_resp = client.post(
+        "/api/resume/analyze",
+        headers=headers,
+        data={"target_role": "Python Backend Developer"},
+        files={
+            "file": (
+                "candidate_resume.docx",
+                _create_sample_docx_bytes(),
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            )
+        },
+    )
+    assert scan_resp.status_code == 201
+    scan_id = scan_resp.json()["id"]
+
+    # 1. Career Guidance & "What to Add in Resume" plan
+    guide_resp = client.post(
+        "/api/copilot/guidance",
+        headers=headers,
+        json={"role": "Python Backend Developer", "scan_id": scan_id},
+    )
+    assert guide_resp.status_code == 200
+    guide = guide_resp.json()
+    assert len(guide["company_plans"]) >= 4
+    assert len(guide["resume_additions"]) >= 3
+    assert len(guide["weekly_plan"]) == 4
+
+    # 2. Skill Development System seeded & status updatable
+    skills_resp = client.get(
+        "/api/copilot/skills",
+        params={"role": "Python Backend Developer"},
+        headers=headers,
+    )
+    assert skills_resp.status_code == 200
+    skills = skills_resp.json()
+    assert len(skills) >= 3
+    first_skill_id = skills[0]["id"]
+
+    upd_resp = client.put(
+        f"/api/copilot/skills/{first_skill_id}",
+        headers=headers,
+        json={"status": "mastered"},
+    )
+    assert upd_resp.status_code == 200
+    assert upd_resp.json()["status"] == "mastered"
+
+    # 3. Context-aware Career CoPilot chat + persistence + clear
+    chat_resp = client.post(
+        "/api/copilot/chat",
+        headers=headers,
+        json={
+            "role": "Python Backend Developer",
+            "message": "What should I add to my resume for Razorpay?",
+            "scan_id": scan_id,
+        },
+    )
+    assert chat_resp.status_code == 200
+    chat_data = chat_resp.json()
+    assert chat_data["assistant_message"]["sender_role"] == "assistant"
+    assert len(chat_data["context_used"]) >= 2
+
+    hist_resp = client.get("/api/copilot/history", headers=headers)
+    assert hist_resp.status_code == 200
+    assert len(hist_resp.json()) == 2
+
+    del_resp = client.delete("/api/copilot/history", headers=headers)
+    assert del_resp.status_code == 200
+    assert client.get("/api/copilot/history", headers=headers).json() == []

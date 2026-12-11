@@ -306,3 +306,102 @@ class MockInterviewSessionOut(BaseModel):
     candidate_transcripts: List[dict]
     ai_feedback: List[dict]
     created_at: datetime
+
+
+# --- AI Career Guidance, Skill Development System & Career CoPilot Schemas ---
+
+
+class CompanyRequirementPlan(BaseModel):
+    """Domain-specific company hiring expectations and targeted preparation actions."""
+
+    company: str
+    archetype: str
+    key_requirements: List[str]
+    gap_actions: List[str]
+
+
+class ResumeAdditionItem(BaseModel):
+    """Concrete missing skill, project, or metric recommendation to add to the resume."""
+
+    section: str
+    priority: str
+    recommendation: str
+    example_addition: str
+
+
+class WeeklyActionStep(BaseModel):
+    """One week of the 4-week domain & company-aligned study roadmap."""
+
+    week: str
+    focus: str
+    deliverables: List[str]
+
+
+class CareerGuidanceRequest(BaseModel):
+    """Request to generate a company-aligned career & resume upgrade plan."""
+
+    role: str = Field(default="Python Backend Developer", min_length=2, max_length=120)
+    scan_id: Optional[int] = None
+
+
+class CareerGuidanceResponse(BaseModel):
+    """Complete personalized AI Career Guidance & Resume Upgrade Plan."""
+
+    target_role: str
+    source_scan_id: Optional[int] = None
+    ai_mode: str
+    readiness_summary: str
+    company_plans: List[CompanyRequirementPlan]
+    resume_additions: List[ResumeAdditionItem]
+    weekly_plan: List[WeeklyActionStep]
+
+
+class SkillProgressOut(BaseModel):
+    """Tracked skill-building item inside the Skill Development System."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    skill_name: str
+    target_role: str
+    priority: str
+    target_companies: List[str]
+    practice_task: str
+    resource_url: str
+    status: str
+    updated_at: datetime
+
+
+class SkillStatusUpdateRequest(BaseModel):
+    """Update status for a tracked skill development item."""
+
+    status: str = Field(..., pattern="^(not_started|in_progress|mastered)$")
+
+
+class CopilotChatRequest(BaseModel):
+    """User message sent to the context-aware AI Career CoPilot."""
+
+    role: str = Field(default="Python Backend Developer", min_length=2, max_length=120)
+    message: str = Field(..., min_length=2, max_length=2000)
+    scan_id: Optional[int] = None
+
+
+class CopilotMessageOut(BaseModel):
+    """Single persisted CoPilot message turn."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    sender_role: str
+    target_role: str
+    content: str
+    ai_mode: str
+    created_at: datetime
+
+
+class CopilotChatResponse(BaseModel):
+    """Response pairing saved user message and AI Career CoPilot reply."""
+
+    user_message: CopilotMessageOut
+    assistant_message: CopilotMessageOut
+    context_used: List[str]

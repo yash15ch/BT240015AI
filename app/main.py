@@ -12,7 +12,7 @@ load_dotenv(override=False)
 
 from app.ai_service import get_active_ai_status  # noqa: E402
 from app.database import Base, DATABASE_URL, engine  # noqa: E402
-from app.routes import assessment, auth, resume  # noqa: E402
+from app.routes import assessment, auth, copilot, resume  # noqa: E402
 
 
 def _ensure_sqlite_migrations() -> None:
@@ -66,6 +66,7 @@ app.add_middleware(
 app.include_router(auth.router)
 app.include_router(resume.router)
 app.include_router(assessment.router)
+app.include_router(copilot.router)
 
 
 @app.get("/api/health", tags=["System"])

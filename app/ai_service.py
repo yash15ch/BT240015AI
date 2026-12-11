@@ -16,11 +16,14 @@ from app.schemas import (
     AnalysisResult,
     ColdOutreachEmail,
     CompanyMatch,
+    CompanyRequirementPlan,
     InterviewQuestion,
     InterviewQuestionPrompt,
     PlacementRoadmap,
+    ResumeAdditionItem,
     RoadmapTopic,
     SkillMatrix,
+    WeeklyActionStep,
     XYZBullet,
 )
 
@@ -1066,3 +1069,392 @@ def evaluate_interview_answer_ai(
         },
         "deterministic-fallback",
     )
+
+
+# --- AI Career Guidance, Skill Development System & Live Career CoPilot ---
+
+SKILL_DEV_BLUEPRINTS: dict[str, tuple[str, str]] = {
+    "Redis": (
+        "Build a token-bucket API rate limiter and cache-aside wrapper in Python/Node with TTL jitter.",
+        "https://redis.io/docs/latest/develop/use/patterns/",
+    ),
+    "Docker": (
+        "Containerize a FastAPI + PostgreSQL app with a multi-stage Dockerfile and non-root user.",
+        "https://docs.docker.com/get-started/",
+    ),
+    "Kubernetes": (
+        "Write Deployment, Service, and liveness/readiness probe YAML manifests for a microservice.",
+        "https://kubernetes.io/docs/concepts/overview/",
+    ),
+    "Kafka": (
+        "Implement an idempotent producer-consumer order event pipeline with dead-letter retry handling.",
+        "https://kafka.apache.org/documentation/#gettingStarted",
+    ),
+    "PostgreSQL": (
+        "Profile slow queries with EXPLAIN ANALYZE and add composite B-Tree indexes to eliminate sequential scans.",
+        "https://www.postgresql.org/docs/current/indexes.html",
+    ),
+    "FastAPI": (
+        "Build async CRUD endpoints with Pydantic validation, dependency injection, and pytest integration tests.",
+        "https://fastapi.tiangolo.com/tutorial/",
+    ),
+    "CI/CD": (
+        "Configure a GitHub Actions workflow running pytest, linting, and production Docker build checks.",
+        "https://docs.github.com/en/actions/learn-github-actions/understanding-github-actions",
+    ),
+    "Pytest": (
+        "Write isolated TestClient integration tests with in-memory SQLite overrides and 85%+ coverage.",
+        "https://docs.pytest.org/en/stable/getting-started.html",
+    ),
+    "AWS": (
+        "Deploy a containerized API behind an Application Load Balancer with managed RDS and S3 storage.",
+        "https://docs.aws.amazon.com/",
+    ),
+    "TypeScript": (
+        "Refactor API client contracts with strict discriminated unions and generic response types.",
+        "https://www.typescriptlang.org/docs/handbook/intro.html",
+    ),
+    "React": (
+        "Optimize a data-heavy dashboard using React.memo, debounced search, and error boundaries.",
+        "https://react.dev/learn",
+    ),
+    "Next.js": (
+        "Build an SSR + API-route application with server actions and dynamic metadata caching.",
+        "https://nextjs.org/docs",
+    ),
+    "Microservices": (
+        "Implement idempotency keys, circuit breakers, and correlation-ID logging across 2 services.",
+        "https://microservices.io/patterns/index.html",
+    ),
+    "OAuth / JWT": (
+        "Add refresh-token rotation, Bcrypt hashing, and role-based route guards.",
+        "https://jwt.io/introduction",
+    ),
+    "Celery": (
+        "Offload heavy PDF parsing and email notifications into background Celery worker queues.",
+        "https://docs.celeryq.dev/en/stable/getting-started/introduction.html",
+    ),
+    "PyTorch": (
+        "Optimize DataLoader num_workers, mixed-precision inference, and model serialization.",
+        "https://pytorch.org/tutorials/",
+    ),
+}
+
+
+def build_skill_seed_items(
+    target_role: str,
+    missing_gaps: list[str],
+    detected_skills: list[str] | None = None,
+) -> list[dict[str, Any]]:
+    """Build structured SkillProgress records tailored to role gaps and company blueprints."""
+    profile = _match_role_profile(target_role)
+    detected_lower = {s.lower() for s in (detected_skills or [])}
+
+    candidate_skills = list(dict.fromkeys(missing_gaps + [s for s in profile["core_skills"] if s.lower() not in detected_lower]))
+    if not candidate_skills:
+        candidate_skills = ["Redis", "Kubernetes", "Microservices", "CI/CD", "System Design"]
+
+    items: list[dict[str, Any]] = []
+    for idx, skill in enumerate(candidate_skills[:6]):
+        matching_companies = [
+            bp["company"]
+            for bp in COMPANY_BLUEPRINTS
+            if any(skill.lower() in req.lower() or req.lower() in skill.lower() for req in bp["required"])
+        ] or ["Razorpay", "Swiggy", "Postman"]
+
+        task, url = SKILL_DEV_BLUEPRINTS.get(
+            skill,
+            (
+                f"Complete a hands-on {skill} mini-module and add measurable benchmark metrics to your resume.",
+                f"https://roadmap.sh/{re.sub(r'[^a-z0-9]+', '-', skill.lower()).strip('-') or 'backend'}",
+            ),
+        )
+        items.append(
+            {
+                "skill_name": skill,
+                "target_role": target_role,
+                "priority": "Critical" if idx < 2 else ("High" if idx < 4 else "Recommended"),
+                "target_companies": matching_companies,
+                "practice_task": task,
+                "resource_url": url,
+                "status": "not_started",
+            }
+        )
+    return items
+
+
+def generate_career_guidance(
+    target_role: str,
+    resume_text: str,
+    ats_score: int | None,
+    detected_skills: list[str],
+    missing_gaps: list[str],
+    detected_projects: list[str],
+    aptitude_score: int | None = None,
+    interview_score: int | None = None,
+) -> tuple[dict[str, Any], str]:
+    """Generate a company-aligned domain roadmap and 'What to Add in Resume' plan via Gemini or fallback."""
+
+    class _GuidanceOut(BaseModel):
+        readiness_summary: str
+        company_plans: list[CompanyRequirementPlan]
+        resume_additions: list[ResumeAdditionItem]
+        weekly_plan: list[WeeklyActionStep]
+
+    provider = os.getenv("AI_PROVIDER", "auto").strip().lower()
+    gemini_key = os.getenv("GEMINI_API_KEY", "").strip()
+    openai_key = os.getenv("OPENAI_API_KEY", "").strip()
+
+    prompt = (
+        "You are CareerCoPilot's Senior Placement Strategist.\n"
+        f"Target Domain/Role: {target_role}\n"
+        f"Current ATS Score: {ats_score if ats_score is not None else 'Not scanned yet'}\n"
+        f"Aptitude Round-1 Score: {aptitude_score if aptitude_score is not None else 'Pending'}\n"
+        f"Mock Interview Score: {interview_score if interview_score is not None else 'Pending'}\n"
+        f"Detected Skills: {detected_skills}\n"
+        f"Critical Missing Gaps: {missing_gaps}\n"
+        f"Detected Projects: {detected_projects}\n\n"
+        "Create a sharp, practical placement plan:\n"
+        "1. company_plans: 4 entries for Razorpay, Swiggy, Postman, TCS Digital showing exact key_requirements for this domain and gap_actions tailored to this candidate.\n"
+        "2. resume_additions: 4 concrete 'What to Add in Your Resume' items across sections ('Technical Skills', 'Key Projects', 'Work / Experience Bullets', 'Certifications & Metrics') with copy-ready example_addition.\n"
+        "3. weekly_plan: 4-week execution roadmap (Week 1..Week 4) closing company gaps.\n"
+        'Return ONLY JSON matching: {"readiness_summary": str, '
+        '"company_plans": [{"company": str, "archetype": str, "key_requirements": [str], "gap_actions": [str]}], '
+        '"resume_additions": [{"section": str, "priority": "Critical|High|Medium", "recommendation": str, "example_addition": str}], '
+        '"weekly_plan": [{"week": str, "focus": str, "deliverables": [str]}]}\n'
+        f"RESUME EXCERPT:\n{resume_text[:4500]}"
+    )
+
+    if provider in ("auto", "gemini") and gemini_key:
+        from google import genai
+        from google.genai import types
+
+        client = genai.Client(api_key=gemini_key)
+        for model_name in _gemini_model_candidates():
+            try:
+                resp = client.models.generate_content(
+                    model=model_name,
+                    contents=prompt,
+                    config=types.GenerateContentConfig(response_mime_type="application/json", temperature=0.25),
+                )
+                validated = _GuidanceOut.model_validate(_parse_json_safe(resp.text or "{}"))
+                return validated.model_dump(), f"gemini:{model_name}"
+            except Exception as exc:
+                logger.warning("Gemini career guidance failed on %s: %s", model_name, exc)
+
+    if provider in ("auto", "openai") and openai_key:
+        try:
+            from openai import OpenAI
+
+            client = OpenAI(api_key=openai_key)
+            model = os.getenv("OPENAI_MODEL", "gpt-4o-mini")
+            resp = client.chat.completions.create(
+                model=model,
+                temperature=0.25,
+                response_format={"type": "json_object"},
+                messages=[
+                    {"role": "system", "content": "Output only valid JSON."},
+                    {"role": "user", "content": prompt},
+                ],
+            )
+            validated = _GuidanceOut.model_validate(_parse_json_safe(resp.choices[0].message.content or "{}"))
+            return validated.model_dump(), f"openai:{model}"
+        except Exception as exc:
+            logger.warning("OpenAI career guidance failed: %s", exc)
+
+    # Deterministic fallback tailored to candidate's actual gaps & companies
+    detected_lower = {s.lower() for s in detected_skills}
+    gap_focus = ", ".join(missing_gaps[:3]) if missing_gaps else "Redis, Kubernetes, System Design"
+    lead_project = detected_projects[0] if detected_projects else f"{target_role} Capstone Service"
+
+    company_plans = []
+    for bp in COMPANY_BLUEPRINTS:
+        missing_for_co = [r for r in bp["required"] if r.lower() not in detected_lower][:3]
+        company_plans.append(
+            CompanyRequirementPlan(
+                company=bp["company"],
+                archetype=bp["archetype"],
+                key_requirements=bp["required"][:5],
+                gap_actions=[
+                    f"Learn & integrate {g} into a measurable project bullet"
+                    for g in (missing_for_co or ["High-concurrency system design", "Automated load benchmarks"])
+                ],
+            ).model_dump()
+        )
+
+    resume_additions = [
+        ResumeAdditionItem(
+            section="Technical Skills",
+            priority="Critical",
+            recommendation=f"Add missing {target_role} ATS keywords once you build hands-on familiarity: {gap_focus}.",
+            example_addition=f"Databases & Scaling: PostgreSQL (Indexing, EXPLAIN), {', '.join(missing_gaps[:3]) or 'Redis, Docker, CI/CD'}",
+        ).model_dump(),
+        ResumeAdditionItem(
+            section="Key Projects",
+            priority="High",
+            recommendation=f"Strengthen '{lead_project}' or add a focused production-pattern project targeting startup rounds.",
+            example_addition=f"Distributed Rate-Limited API Gateway — Built with {detected_skills[0] if detected_skills else 'Python'}, Redis Lua token-bucket & Docker; handled 2.5k req/s at <35ms p95.",
+        ).model_dump(),
+        ResumeAdditionItem(
+            section="Experience / Project Bullets",
+            priority="High",
+            recommendation="Include explicit reliability, latency, and automated test-coverage metrics in every bullet.",
+            example_addition="Accomplished 40% lower DB CPU load as measured by query profiling, by adding composite B-Tree indexes and Redis cache-aside.",
+        ).model_dump(),
+        ResumeAdditionItem(
+            section="Certifications & Engineering Proof",
+            priority="Medium",
+            recommendation="Add live GitHub repository links, OpenAPI/Swagger docs, and CI badge proof for recruiters.",
+            example_addition="Live GitHub CI/CD (Pytest 90% coverage) + Dockerized production deployment with healthcheck endpoints.",
+        ).model_dump(),
+    ]
+
+    weekly_plan = [
+        WeeklyActionStep(
+            week="Week 1",
+            focus=f"Close Top Skill Gaps ({missing_gaps[0] if missing_gaps else 'Core Stack'}) & Fix Resume",
+            deliverables=[
+                f"Complete mini-task for {missing_gaps[0] if missing_gaps else 'Redis caching'} in Skill Tracker",
+                "Apply all 3 Google XYZ bullet rewrites to your resume",
+            ],
+        ).model_dump(),
+        WeeklyActionStep(
+            week="Week 2",
+            focus="High-Yield DSA & Round-1 Proctored Aptitude",
+            deliverables=[
+                "Solve 15 LeetCode problems across HashMaps, Sliding Window, Trees & Graphs",
+                "Score 75%+ cleanly in CareerCoPilot /assessment simulator",
+            ],
+        ).model_dump(),
+        WeeklyActionStep(
+            week="Week 3",
+            focus="System Design & Resume Project Deep-Dive",
+            deliverables=[
+                f"Document architecture, DB indexing & trade-offs of '{lead_project}'",
+                "Complete full 10-question /mock-interview session scoring 75%+",
+            ],
+        ).model_dump(),
+        WeeklyActionStep(
+            week="Week 4",
+            focus="Official Portal Applications & Referral Outreach",
+            deliverables=[
+                "Apply directly on Razorpay, Swiggy, Postman & TCS Digital official portals",
+                "Send tailored ~120-word referral pitches to 5 alumni per target company",
+            ],
+        ).model_dump(),
+    ]
+
+    summary = (
+        f"Calibrated for {target_role} (ATS: {ats_score if ats_score is not None else 'Pending'}%, "
+        f"Aptitude: {aptitude_score if aptitude_score is not None else 'Pending'}%, "
+        f"Mock Interview: {interview_score if interview_score is not None else 'Pending'}%). "
+        f"Focus on closing {gap_focus} and upgrading resume impact metrics."
+    )
+
+    return (
+        {
+            "readiness_summary": summary,
+            "company_plans": company_plans,
+            "resume_additions": resume_additions,
+            "weekly_plan": weekly_plan,
+        },
+        "deterministic-fallback",
+    )
+
+
+def run_career_copilot_chat(
+    user_message: str,
+    target_role: str,
+    resume_text: str,
+    ats_score: int | None,
+    detected_skills: list[str],
+    missing_gaps: list[str],
+    detected_projects: list[str],
+    aptitude_score: int | None,
+    interview_score: int | None,
+    skill_summary: list[str],
+    recent_history: list[dict[str, str]],
+) -> tuple[str, str]:
+    """Answer user career queries using live Gemini API grounded in full user context."""
+    context_block = (
+        f"CANDIDATE CONTEXT:\n"
+        f"- Target Role: {target_role}\n"
+        f"- Latest ATS Score: {ats_score if ats_score is not None else 'No resume scanned yet'}\n"
+        f"- Detected Skills: {', '.join(detected_skills) if detected_skills else 'None yet'}\n"
+        f"- Critical Missing Gaps: {', '.join(missing_gaps) if missing_gaps else 'None identified'}\n"
+        f"- Detected Projects: {', '.join(detected_projects) if detected_projects else 'None detected'}\n"
+        f"- Latest Aptitude Round-1 Score: {aptitude_score if aptitude_score is not None else 'Not taken yet'}\n"
+        f"- Latest Mock Interview Score: {interview_score if interview_score is not None else 'Not taken yet'}\n"
+        f"- Skill Development Progress: {'; '.join(skill_summary) if skill_summary else 'Not initialized'}\n"
+        f"- Resume Excerpt: {resume_text[:3000] if resume_text else 'No resume uploaded yet.'}\n"
+    )
+
+    history_block = "\n".join(
+        f"{item['sender_role'].upper()}: {item['content']}"
+        for item in recent_history[-6:]
+    )
+
+    full_prompt = (
+        "You are CareerCoPilot AI — an accurate, no-fluff placement mentor and technical recruiter.\n"
+        "Answer specifically using the candidate's actual resume, missing gaps, target companies (Razorpay, Swiggy, Postman, TCS Digital), "
+        "aptitude score, mock interview score, and skill progress provided below.\n"
+        "Give concrete, actionable bullet points (reference their exact skills/projects and tell them what to add/practice next). Keep reply under 240 words.\n\n"
+        f"{context_block}\n"
+        f"RECENT CHAT:\n{history_block}\n\n"
+        f"USER QUESTION:\n{user_message}"
+    )
+
+    provider = os.getenv("AI_PROVIDER", "auto").strip().lower()
+    gemini_key = os.getenv("GEMINI_API_KEY", "").strip()
+    openai_key = os.getenv("OPENAI_API_KEY", "").strip()
+
+    if provider in ("auto", "gemini") and gemini_key:
+        from google import genai
+        from google.genai import types
+
+        client = genai.Client(api_key=gemini_key)
+        for model_name in _gemini_model_candidates():
+            try:
+                resp = client.models.generate_content(
+                    model=model_name,
+                    contents=full_prompt,
+                    config=types.GenerateContentConfig(temperature=0.35),
+                )
+                text = (resp.text or "").strip()
+                if text:
+                    return text, f"gemini:{model_name}"
+            except Exception as exc:
+                logger.warning("Gemini CoPilot chat failed on %s: %s", model_name, exc)
+
+    if provider in ("auto", "openai") and openai_key:
+        try:
+            from openai import OpenAI
+
+            client = OpenAI(api_key=openai_key)
+            model = os.getenv("OPENAI_MODEL", "gpt-4o-mini")
+            resp = client.chat.completions.create(
+                model=model,
+                temperature=0.35,
+                messages=[
+                    {"role": "system", "content": "You are CareerCoPilot AI placement mentor."},
+                    {"role": "user", "content": full_prompt},
+                ],
+            )
+            text = (resp.choices[0].message.content or "").strip()
+            if text:
+                return text, f"openai:{model}"
+        except Exception as exc:
+            logger.warning("OpenAI CoPilot chat failed: %s", exc)
+
+    # Smart context-aware fallback
+    top_gaps = ", ".join(missing_gaps[:3]) if missing_gaps else "Redis, Docker, System Design"
+    lead_proj = detected_projects[0] if detected_projects else f"your {target_role} project"
+    reply = (
+        f"Based on your **{target_role}** profile (ATS: {ats_score if ats_score is not None else 'N/A'}%, "
+        f"Aptitude: {aptitude_score if aptitude_score is not None else 'N/A'}%, "
+        f"Mock Interview: {interview_score if interview_score is not None else 'N/A'}%):\n\n"
+        f"1. **Priority Skills to Build Next:** Focus on **{top_gaps}** — these directly unlock Razorpay, Swiggy, and Postman shortlists.\n"
+        f"2. **Resume Upgrade:** Strengthen **{lead_proj}** with quantified latency/throughput numbers (Google XYZ format) and add missing stack keywords.\n"
+        f"3. **Next Concrete Step:** Mark your top skill as *In Progress* in the Skill Development tracker, practice 10 targeted LeetCode questions from Placement Roadmap, and run a 10-question `/mock-interview` round."
+    )
+    return reply, "deterministic-fallback"

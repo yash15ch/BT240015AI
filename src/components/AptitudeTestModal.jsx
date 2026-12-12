@@ -79,6 +79,7 @@ export default function AptitudeTestModal({
 
       try {
         const saved = await submitAptitudeAssessment({
+          exam_id: qSet.exam_id || null,
           role: qSet.role,
           answers: formattedAnswers,
           tab_violations: tabViolationsRef.current,
@@ -478,9 +479,16 @@ export default function AptitudeTestModal({
       <div className="linear-panel p-4 space-y-3 pr-0 sm:pr-64">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <span className="text-[11px] font-mono uppercase tracking-wider text-indigo-400">
-              {questionSet?.company_style}
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[11px] font-mono uppercase tracking-wider text-indigo-400">
+                {questionSet?.company_style}
+              </span>
+              {questionSet?.ai_mode && (
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-slate-900 border border-slate-800 text-slate-300">
+                  engine: {questionSet.ai_mode}
+                </span>
+              )}
+            </div>
             <h2 className="text-sm sm:text-base font-semibold text-slate-100">
               {questionSet?.role} — Round 1 Exam
             </h2>

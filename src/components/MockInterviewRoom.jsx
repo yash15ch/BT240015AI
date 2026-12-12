@@ -64,6 +64,7 @@ export default function MockInterviewRoom({
   const [started, setStarted] = useState(false);
   const [loadingQuestions, setLoadingQuestions] = useState(false);
   const [personalizedFor, setPersonalizedFor] = useState('');
+  const [aiMode, setAiMode] = useState('');
   const [questions, setQuestions] = useState([]);
   const [currentIdx, setCurrentIdx] = useState(0);
   const [sessionId, setSessionId] = useState(null);
@@ -93,6 +94,7 @@ export default function MockInterviewRoom({
       });
       setQuestions(data.questions || []);
       setPersonalizedFor(data.personalized_for || targetRole);
+      setAiMode(data.ai_mode || '');
       setCurrentIdx(0);
       setSessionId(null);
       setEvaluations({});
@@ -358,11 +360,18 @@ export default function MockInterviewRoom({
       {/* 10-Question Sequence Stepper */}
       <div className="linear-panel p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="text-xs text-slate-400">
-            Tailored for <span className="text-indigo-300 font-medium">{personalizedFor}</span> &bull;{' '}
-            <span className="font-mono text-slate-300">
-              Question {currentIdx + 1} of {questions.length}
+          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
+            <span>
+              Tailored for <span className="text-indigo-300 font-medium">{personalizedFor}</span> &bull;{' '}
+              <span className="font-mono text-slate-300">
+                Question {currentIdx + 1} of {questions.length}
+              </span>
             </span>
+            {aiMode && (
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-slate-900 border border-slate-800 text-slate-300">
+                engine: {aiMode}
+              </span>
+            )}
           </div>
 
           {evaluatedList.length > 0 && (

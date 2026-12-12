@@ -8,12 +8,17 @@ export default function PlacementRoadmap({
   emails = [],
   xyzOptimizations = [],
   onCopyToast,
+  onOpenTopicGuide,
   mode = 'all',
 }) {
   return (
     <div className="space-y-6">
       {(mode === 'all' || mode === 'roadmap') && (
-        <PlacementRoadmapSection roadmap={roadmap} targetRole={targetRole} />
+        <PlacementRoadmapSection
+          roadmap={roadmap}
+          targetRole={targetRole}
+          onOpenTopicGuide={onOpenTopicGuide}
+        />
       )}
       {(mode === 'all' || mode === 'toolkit') && (
         <OutreachAndOptimizerSection

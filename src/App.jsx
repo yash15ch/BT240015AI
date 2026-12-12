@@ -1,10 +1,14 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   AlertCircle,
+  ArrowUpRight,
+  Bot,
   Briefcase,
   CheckCircle2,
+  ClipboardCheck,
   Compass,
   Download,
+  ExternalLink,
   FileText,
   History,
   Layers,
@@ -14,17 +18,21 @@ import {
   ShieldCheck,
   Sparkles,
   Trash2,
+  Video,
   Wand2,
 } from 'lucide-react';
 import AptitudeTestModal from './components/AptitudeTestModal';
+import AssessmentHistoryPanel from './components/AssessmentHistoryPanel';
 import AssessmentReportModal from './components/AssessmentReportModal';
 import AtsScoreGauge from './components/AtsScoreGauge';
+import CareerGuidanceView from './components/CareerGuidanceView';
 import CompanyFitCards from './components/CompanyFitCards';
 import MockInterviewRoom from './components/MockInterviewRoom';
 import MockInterviewSection from './components/MockInterviewSection';
 import Navbar from './components/Navbar';
 import PlacementRoadmap from './components/PlacementRoadmap';
 import ResumeUploader from './components/ResumeUploader';
+import TopicGuideModal from './components/TopicGuideModal';
 import {
   analyzeResume,
   deleteScan,
@@ -52,7 +60,7 @@ const WORKSPACE_TABS = [
 ];
 
 function resolveRoute(path) {
-  if (path === '/assessment' || path === '/mock-interview') return path;
+  if (path === '/assessment' || path === '/mock-interview' || path === '/career-copilot') return path;
   return '/';
 }
 
@@ -79,7 +87,10 @@ export default function App() {
   );
   const [latestAptitude, setLatestAptitude] = useState(null);
   const [latestInterview, setLatestInterview] = useState(null);
+  const [aptitudeHistory, setAptitudeHistory] = useState([]);
+  const [interviewHistory, setInterviewHistory] = useState([]);
   const [reportModalOpen, setReportModalOpen] = useState(false);
+  const [topicGuideRequest, setTopicGuideRequest] = useState(null);
 
   const [toast, setToast] = useState(null);
 
@@ -96,6 +107,9 @@ export default function App() {
   const navigateTo = useCallback((path) => {
     const normalized = resolveRoute(path);
     setCurrentRoute(normalized);
+    if (normalized === '/') {
+      setActiveTab('overview');
+    }
     if (typeof window !== 'undefined' && window.location.pathname !== normalized) {
       window.history.pushState({}, '', normalized);
     }
@@ -114,6 +128,8 @@ export default function App() {
     setHistoryList([]);
     setLatestAptitude(null);
     setLatestInterview(null);
+    setAptitudeHistory([]);
+    setInterviewHistory([]);
     setReportModalOpen(false);
     setShowUploadPanel(true);
     setActiveTab('overview');
@@ -136,6 +152,8 @@ export default function App() {
         fetchInterviewHistory().catch(() => []),
       ]);
       setHistoryList(items);
+      setAptitudeHistory(aptItems || []);
+      setInterviewHistory(intItems || []);
       setLatestAptitude(aptItems?.[0] || null);
       setLatestInterview(intItems?.[0] || null);
     } catch {
@@ -395,7 +413,7 @@ export default function App() {
   const analysis = activeScan?.analysis;
 
   return (
-    <div className="min-h-screen flex flex-col">
+    <div className="min-h-screen flex flex-col lg:flex-row">
       {toast && (
         <div
           className={cn(
@@ -417,16 +435,27 @@ export default function App() {
       <Navbar
         user={user}
         currentRoute={currentRoute}
+        isHistoryActive={currentRoute === '/' && activeTab === 'history'}
         onNavigate={navigateTo}
         targetRole={targetRole}
         onRoleChange={setTargetRole}
         onOpenHistory={() => {
-          navigateTo('/');
+          setCurrentRoute('/');
+          if (typeof window !== 'undefined' && window.location.pathname !== '/') {
+            window.history.pushState({}, '', '/');
+          }
           setShowUploadPanel(false);
           setActiveTab('history');
         }}
         historyCount={historyList.length}
-        onToggleUploader={() => setShowUploadPanel((prev) => !prev)}
+        onToggleUploader={() => {
+          if (activeTab === 'history') {
+            setActiveTab('overview');
+            setShowUploadPanel(true);
+          } else {
+            setShowUploadPanel((prev) => !prev);
+          }
+        }}
         hasActiveScan={Boolean(activeScan)}
         exportingPdf={exportingPdf}
         onExportPdf={handleExportPdf}
@@ -434,7 +463,7 @@ export default function App() {
         onLogout={handleLogout}
       />
 
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 space-y-6">
+      <main className="flex-1 min-w-0 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
         {currentRoute === '/assessment' ? (
           <AptitudeTestModal
             targetRole={targetRole}
@@ -453,8 +482,135 @@ export default function App() {
             onSessionUpdated={loadHistory}
             onOpenReportModal={() => setReportModalOpen(true)}
           />
+        ) : currentRoute === '/career-copilot' ? (
+          <CareerGuidanceView
+            targetRole={targetRole}
+            activeScan={activeScan}
+            onToast={showToast}
+            onNavigate={navigateTo}
+            onOpenDashboardTab={(tab) => {
+              navigateTo('/');
+              setActiveTab(tab);
+            }}
+            onOpenTopicGuide={setTopicGuideRequest}
+          />
         ) : (
           <>
+            {/* Interactive Placement Readiness Pulse Strip */}
+            {activeTab !== 'history' && (
+              <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (activeScan) {
+                      setActiveTab('overview');
+                      setShowUploadPanel(false);
+                    } else {
+                      setShowUploadPanel(true);
+                    }
+                  }}
+                  className="interactive-card p-4 text-left space-y-2"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-mono uppercase tracking-wider text-indigo-300">
+                      01 / ATS Match
+                    </span>
+                    <ArrowUpRight className="h-3.5 w-3.5 text-slate-500" />
+                  </div>
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span className="text-xl font-mono font-bold text-slate-100">
+                      {activeScan ? `${activeScan.ats_score}%` : 'Upload'}
+                    </span>
+                    <span className="text-[11px] text-slate-400 truncate">
+                      {activeScan ? activeScan.filename : 'PDF / DOCX'}
+                    </span>
+                  </div>
+                  <div className="h-1.5 rounded-full bg-slate-950 overflow-hidden">
+                    <div
+                      className="h-full bg-indigo-500 transition-all duration-500"
+                      style={{ width: `${activeScan ? activeScan.ats_score : 12}%` }}
+                    />
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => navigateTo('/assessment')}
+                  className="interactive-card p-4 text-left space-y-2"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-mono uppercase tracking-wider text-emerald-300">
+                      02 / Proctored Exam
+                    </span>
+                    <ClipboardCheck className="h-3.5 w-3.5 text-emerald-400" />
+                  </div>
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span className="text-xl font-mono font-bold text-slate-100">
+                      {latestAptitude ? `${latestAptitude.score}%` : 'Start'}
+                    </span>
+                    <span className="text-[11px] text-slate-400">
+                      {latestAptitude ? '20-Q Complete' : '20 MCQs • WebRTC'}
+                    </span>
+                  </div>
+                  <div className="h-1.5 rounded-full bg-slate-950 overflow-hidden">
+                    <div
+                      className="h-full bg-emerald-500 transition-all duration-500"
+                      style={{ width: `${latestAptitude ? latestAptitude.score : 12}%` }}
+                    />
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => navigateTo('/mock-interview')}
+                  className="interactive-card p-4 text-left space-y-2"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-mono uppercase tracking-wider text-amber-300">
+                      03 / Video Interview
+                    </span>
+                    <Video className="h-3.5 w-3.5 text-amber-400" />
+                  </div>
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span className="text-xl font-mono font-bold text-slate-100">
+                      {latestInterview ? `${latestInterview.overall_score}%` : 'Launch'}
+                    </span>
+                    <span className="text-[11px] text-slate-400">
+                      {latestInterview ? '10-Q Scored' : '10 Resume Qs'}
+                    </span>
+                  </div>
+                  <div className="h-1.5 rounded-full bg-slate-950 overflow-hidden">
+                    <div
+                      className="h-full bg-amber-500 transition-all duration-500"
+                      style={{ width: `${latestInterview ? latestInterview.overall_score : 12}%` }}
+                    />
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => navigateTo('/career-copilot')}
+                  className="interactive-card p-4 text-left space-y-2 border-indigo-500/30"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-mono uppercase tracking-wider text-purple-300">
+                      04 / AI CoPilot
+                    </span>
+                    <Bot className="h-3.5 w-3.5 text-purple-400" />
+                  </div>
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span className="text-base font-semibold text-slate-100">
+                      Ask Mentor
+                    </span>
+                    <span className="text-[11px] text-indigo-300">Guidance &amp; Skills</span>
+                  </div>
+                  <div className="h-1.5 rounded-full bg-slate-950 overflow-hidden">
+                    <div className="h-full w-full bg-gradient-to-r from-indigo-500 via-purple-500 to-emerald-500 opacity-75" />
+                  </div>
+                </button>
+              </section>
+            )}
+
             {(showUploadPanel || !activeScan) && activeTab !== 'history' && (
               <ResumeUploader
                 targetRole={targetRole}
@@ -509,7 +665,7 @@ export default function App() {
                   </div>
                 )}
 
-                <nav className="flex items-center gap-1.5 overflow-x-auto pb-1 border-b border-slate-800/80">
+                <nav className="flex items-center gap-2 overflow-x-auto pb-2 border-b border-slate-800/80">
                   {WORKSPACE_TABS.map((tab) => {
                     if (!activeScan && tab.id !== 'history') return null;
                     const Icon = tab.icon;
@@ -520,10 +676,10 @@ export default function App() {
                         type="button"
                         onClick={() => setActiveTab(tab.id)}
                         className={cn(
-                          'inline-flex items-center gap-2 px-3.5 py-2 rounded-t-lg text-xs font-medium whitespace-nowrap border-b-2 transition-all',
+                          'inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-medium whitespace-nowrap border transition-all',
                           isActive
-                            ? 'border-indigo-500 text-indigo-300 bg-indigo-500/10'
-                            : 'border-transparent text-slate-400 hover:text-slate-200 hover:bg-slate-900/60'
+                            ? 'bg-emerald-700/95 border-emerald-500/60 text-white shadow-sm'
+                            : 'bg-emerald-950/45 border-emerald-900/65 text-emerald-100/85 hover:text-white hover:bg-emerald-900/60 hover:border-emerald-700/60'
                         )}
                       >
                         <Icon className="h-3.5 w-3.5" />
@@ -554,12 +710,22 @@ export default function App() {
                         </div>
                         <div className="flex flex-wrap gap-2">
                           {analysis.skill_matrix.detected_skills.map((skill) => (
-                            <span
+                            <button
                               key={skill}
-                              className="px-2.5 py-1 rounded-md text-xs font-medium bg-emerald-500/10 text-emerald-300 border border-emerald-500/30"
+                              type="button"
+                              onClick={() =>
+                                setTopicGuideRequest({
+                                  topic: skill,
+                                  category: 'matched_skill',
+                                  context: 'Deep-dive interview prep for resume skill',
+                                })
+                              }
+                              title={`Generate ${skill} guide via API`}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-emerald-500/10 text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/20 hover:border-emerald-400/60 transition-all hover:scale-[1.03]"
                             >
-                              {skill}
-                            </span>
+                              <span>{skill}</span>
+                              <Sparkles className="h-3 w-3 text-emerald-400 opacity-75" />
+                            </button>
                           ))}
                         </div>
                       </div>
@@ -576,12 +742,22 @@ export default function App() {
                         </div>
                         <div className="flex flex-wrap gap-2">
                           {analysis.skill_matrix.missing_gaps.map((gap) => (
-                            <span
+                            <button
                               key={gap}
-                              className="px-2.5 py-1 rounded-md text-xs font-medium bg-amber-500/10 text-amber-300 border border-amber-500/30"
+                              type="button"
+                              onClick={() =>
+                                setTopicGuideRequest({
+                                  topic: gap,
+                                  category: 'missing_gap',
+                                  context: `Close critical skill gap for ${activeScan.target_role}`,
+                                })
+                              }
+                              title={`Generate ${gap} study output via API`}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-amber-500/10 text-amber-300 border border-amber-500/30 hover:bg-amber-500/20 hover:border-amber-400/60 transition-colors"
                             >
-                              {gap}
-                            </span>
+                              <span>{gap}</span>
+                              <Sparkles className="h-3 w-3 text-amber-400" />
+                            </button>
                           ))}
                         </div>
                       </div>
@@ -615,13 +791,17 @@ export default function App() {
                 )}
 
                 {activeTab === 'companies' && analysis && (
-                  <CompanyFitCards matches={analysis.company_matches} />
+                  <CompanyFitCards
+                    matches={analysis.company_matches}
+                    onOpenTopicGuide={setTopicGuideRequest}
+                  />
                 )}
 
                 {activeTab === 'roadmap' && analysis && (
                   <PlacementRoadmap
                     roadmap={analysis.placement_roadmap}
                     targetRole={activeScan.target_role}
+                    onOpenTopicGuide={setTopicGuideRequest}
                     mode="roadmap"
                   />
                 )}
@@ -638,101 +818,115 @@ export default function App() {
                 )}
 
                 {activeTab === 'interviews' && analysis && (
-                  <MockInterviewSection questions={analysis.mock_interviews} />
+                  <MockInterviewSection
+                    questions={analysis.mock_interviews}
+                    targetRole={activeScan.target_role}
+                    onLaunchVideoInterview={() => navigateTo('/mock-interview')}
+                    onToast={showToast}
+                    onEvaluated={loadHistory}
+                  />
                 )}
 
                 {activeTab === 'history' && (
-                  <div className="linear-panel p-6 space-y-4">
-                    <div className="flex items-center justify-between gap-2">
-                      <div>
-                        <h2 className="text-lg font-semibold text-slate-100">Saved Resume Scan History</h2>
-                        <p className="text-sm text-slate-400">
-                          Re-open past placement dossiers or remove outdated scans from your workspace.
-                        </p>
+                  <div className="space-y-6">
+                    <div className="linear-panel p-6 space-y-4">
+                      <div className="flex items-center justify-between gap-2">
+                        <div>
+                          <h2 className="text-lg font-semibold text-slate-100">Saved Resume Scan History</h2>
+                          <p className="text-sm text-slate-400">
+                            Re-open past placement dossiers or remove outdated scans from your workspace.
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowUploadPanel(true);
+                            if (activeScan) setActiveTab('overview');
+                          }}
+                          className="linear-btn-primary text-xs py-2 px-3"
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                          New Scan
+                        </button>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowUploadPanel(true);
-                          if (activeScan) setActiveTab('overview');
-                        }}
-                        className="linear-btn-primary text-xs py-2 px-3"
-                      >
-                        <Plus className="h-3.5 w-3.5" />
-                        New Scan
-                      </button>
+
+                      {historyLoading ? (
+                        <div className="py-12 flex items-center justify-center gap-2 text-sm text-slate-400">
+                          <Loader2 className="h-4 w-4 animate-spin text-indigo-400" />
+                          Loading saved scans...
+                        </div>
+                      ) : historyList.length === 0 ? (
+                        <div className="linear-subpanel py-12 text-center space-y-2">
+                          <p className="text-sm font-medium text-slate-300">No resume scans saved yet</p>
+                          <p className="text-xs text-slate-500">
+                            Upload a PDF or DOCX resume to generate your first ATS &amp; placement dossier.
+                          </p>
+                        </div>
+                      ) : (
+                        <div className="space-y-2.5">
+                          {historyList.map((item) => {
+                            const isSelected = activeScan?.id === item.id;
+                            return (
+                              <div
+                                key={item.id}
+                                onClick={() => handleOpenScan(item.id)}
+                                className={cn(
+                                  'linear-subpanel p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 cursor-pointer transition-colors hover:border-slate-700',
+                                  isSelected && 'border-indigo-500/50 bg-indigo-500/5'
+                                )}
+                              >
+                                <div className="flex items-start gap-3">
+                                  <div className="h-9 w-9 rounded-lg bg-slate-900 border border-slate-800 flex items-center justify-center text-indigo-400 flex-shrink-0">
+                                    <FileText className="h-4 w-4" />
+                                  </div>
+                                  <div className="space-y-0.5">
+                                    <div className="flex flex-wrap items-center gap-2">
+                                      <span className="text-sm font-medium text-slate-100">{item.filename}</span>
+                                      <span className="px-2 py-0.5 rounded text-[11px] bg-slate-900 border border-slate-800 text-slate-300">
+                                        {item.target_role}
+                                      </span>
+                                    </div>
+                                    <p className="text-xs text-slate-500">
+                                      {new Date(item.created_at).toLocaleString()} &bull; {item.ai_mode}
+                                    </p>
+                                  </div>
+                                </div>
+
+                                <div className="flex items-center gap-3 self-end sm:self-center">
+                                  <span
+                                    className={cn(
+                                      'px-2.5 py-1 rounded-full text-xs font-mono font-semibold border',
+                                      item.ats_score >= 78
+                                        ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                                        : item.ats_score >= 55
+                                          ? 'bg-amber-500/15 text-amber-300 border-amber-500/30'
+                                          : 'bg-rose-500/15 text-rose-300 border-rose-500/30'
+                                    )}
+                                  >
+                                    {item.ats_score}% ATS
+                                  </span>
+
+                                  <button
+                                    type="button"
+                                    onClick={(e) => handleDeleteScan(item.id, e)}
+                                    title="Delete scan"
+                                    className="p-2 rounded-lg text-slate-500 hover:text-rose-400 hover:bg-rose-500/10 transition-colors"
+                                  >
+                                    <Trash2 className="h-4 w-4" />
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
                     </div>
 
-                    {historyLoading ? (
-                      <div className="py-12 flex items-center justify-center gap-2 text-sm text-slate-400">
-                        <Loader2 className="h-4 w-4 animate-spin text-indigo-400" />
-                        Loading saved scans...
-                      </div>
-                    ) : historyList.length === 0 ? (
-                      <div className="linear-subpanel py-12 text-center space-y-2">
-                        <p className="text-sm font-medium text-slate-300">No resume scans saved yet</p>
-                        <p className="text-xs text-slate-500">
-                          Upload a PDF or DOCX resume to generate your first ATS &amp; placement dossier.
-                        </p>
-                      </div>
-                    ) : (
-                      <div className="space-y-2.5">
-                        {historyList.map((item) => {
-                          const isSelected = activeScan?.id === item.id;
-                          return (
-                            <div
-                              key={item.id}
-                              onClick={() => handleOpenScan(item.id)}
-                              className={cn(
-                                'linear-subpanel p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 cursor-pointer transition-colors hover:border-slate-700',
-                                isSelected && 'border-indigo-500/50 bg-indigo-500/5'
-                              )}
-                            >
-                              <div className="flex items-start gap-3">
-                                <div className="h-9 w-9 rounded-lg bg-slate-900 border border-slate-800 flex items-center justify-center text-indigo-400 flex-shrink-0">
-                                  <FileText className="h-4 w-4" />
-                                </div>
-                                <div className="space-y-0.5">
-                                  <div className="flex flex-wrap items-center gap-2">
-                                    <span className="text-sm font-medium text-slate-100">{item.filename}</span>
-                                    <span className="px-2 py-0.5 rounded text-[11px] bg-slate-900 border border-slate-800 text-slate-300">
-                                      {item.target_role}
-                                    </span>
-                                  </div>
-                                  <p className="text-xs text-slate-500">
-                                    {new Date(item.created_at).toLocaleString()} &bull; {item.ai_mode}
-                                  </p>
-                                </div>
-                              </div>
-
-                              <div className="flex items-center gap-3 self-end sm:self-center">
-                                <span
-                                  className={cn(
-                                    'px-2.5 py-1 rounded-full text-xs font-mono font-semibold border',
-                                    item.ats_score >= 78
-                                      ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
-                                      : item.ats_score >= 55
-                                        ? 'bg-amber-500/15 text-amber-300 border-amber-500/30'
-                                        : 'bg-rose-500/15 text-rose-300 border-rose-500/30'
-                                  )}
-                                >
-                                  {item.ats_score}% ATS
-                                </span>
-
-                                <button
-                                  type="button"
-                                  onClick={(e) => handleDeleteScan(item.id, e)}
-                                  title="Delete scan"
-                                  className="p-2 rounded-lg text-slate-500 hover:text-rose-400 hover:bg-rose-500/10 transition-colors"
-                                >
-                                  <Trash2 className="h-4 w-4" />
-                                </button>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
+                    <AssessmentHistoryPanel
+                      aptitudeHistory={aptitudeHistory}
+                      interviewHistory={interviewHistory}
+                      onNavigate={navigateTo}
+                    />
                   </div>
                 )}
               </div>
@@ -747,6 +941,14 @@ export default function App() {
         activeScan={activeScan}
         latestAptitude={latestAptitude}
         latestInterview={latestInterview}
+      />
+
+      <TopicGuideModal
+        request={topicGuideRequest}
+        targetRole={targetRole}
+        activeScanId={activeScan?.id || null}
+        onClose={() => setTopicGuideRequest(null)}
+        onToast={showToast}
       />
     </div>
   );

@@ -145,4 +145,60 @@ export async function fetchInterviewHistory() {
   return data;
 }
 
+export async function fetchCareerGuidance({ role, scanId = null }) {
+  const { data } = await api.post('/copilot/guidance', {
+    role,
+    scan_id: scanId,
+  });
+  return data;
+}
+
+export async function fetchSkillProgress(role) {
+  const { data } = await api.get('/copilot/skills', {
+    params: { role },
+  });
+  return data;
+}
+
+export async function updateSkillProgress(skillId, status) {
+  const { data } = await api.put(`/copilot/skills/${skillId}`, { status });
+  return data;
+}
+
+export async function sendCopilotMessage({ role, message, scanId = null }) {
+  const { data } = await api.post('/copilot/chat', {
+    role,
+    message,
+    scan_id: scanId,
+  });
+  return data;
+}
+
+export async function fetchCopilotHistory() {
+  const { data } = await api.get('/copilot/history');
+  return data;
+}
+
+export async function clearCopilotHistory() {
+  const { data } = await api.delete('/copilot/history');
+  return data;
+}
+
+export async function fetchTopicStudyGuide({
+  topic,
+  category = 'skill',
+  role,
+  context = null,
+  scanId = null,
+}) {
+  const { data } = await api.post('/copilot/learn-resource', {
+    topic,
+    category,
+    role,
+    context,
+    scan_id: scanId,
+  });
+  return data;
+}
+
 export default api;

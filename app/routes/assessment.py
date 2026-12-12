@@ -172,6 +172,15 @@ def generate_interview_questions(
         scan.analysis_payload.get("skill_matrix", {}).get("missing_gaps") if scan else None
     )
     detected_projects = scan.analysis_payload.get("detected_projects") if scan else None
+    matched_companies = (
+        [
+            m.get("company")
+            for m in scan.analysis_payload.get("company_matches", [])
+            if isinstance(m, dict) and m.get("company")
+        ]
+        if scan
+        else None
+    )
 
     questions, ai_mode = generate_resume_tailored_interview_questions(
         resume_text=resume_text,
@@ -179,6 +188,7 @@ def generate_interview_questions(
         detected_skills=detected_skills,
         missing_gaps=missing_gaps,
         detected_projects=detected_projects,
+        matched_companies=matched_companies,
     )
 
     personalized_label = scan.filename if scan else f"{payload.role.strip()} Profile"

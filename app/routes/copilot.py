@@ -66,6 +66,11 @@ def _load_candidate_context(user_id: int, role: str, scan_id: int | None, db: Se
 
     analysis = scan.analysis_payload if scan else {}
     skill_matrix = analysis.get("skill_matrix", {})
+    matched_companies = [
+        m.get("company")
+        for m in analysis.get("company_matches", [])
+        if isinstance(m, dict) and m.get("company")
+    ]
 
     return {
         "scan": scan,
@@ -75,6 +80,7 @@ def _load_candidate_context(user_id: int, role: str, scan_id: int | None, db: Se
         "detected_skills": skill_matrix.get("detected_skills", []),
         "missing_gaps": skill_matrix.get("missing_gaps", []),
         "detected_projects": analysis.get("detected_projects", []),
+        "matched_companies": matched_companies,
         "aptitude_score": latest_apt.score if latest_apt else None,
         "interview_score": latest_int.overall_score if latest_int else None,
     }
@@ -160,6 +166,7 @@ def get_career_guidance(
         detected_projects=ctx["detected_projects"],
         aptitude_score=ctx["aptitude_score"],
         interview_score=ctx["interview_score"],
+        matched_companies=ctx["matched_companies"],
     )
 
     return CareerGuidanceResponse(
@@ -265,6 +272,7 @@ def chat_with_career_copilot(
         interview_score=ctx["interview_score"],
         skill_summary=skill_summary,
         recent_history=recent_history,
+        matched_companies=ctx["matched_companies"],
     )
 
     user_msg = CopilotMessage(

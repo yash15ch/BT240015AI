@@ -195,11 +195,10 @@ def test_resume_analyze_history_export_and_isolation(client: TestClient) -> None
     assert 0 <= detail["ats_score"] <= 100
     assert "Python" in detail["analysis"]["skill_matrix"]["detected_skills"]
     assert len(detail["analysis"]["company_matches"]) >= 4
-    official_urls = {m["company"]: m["direct_apply_url"] for m in detail["analysis"]["company_matches"]}
-    assert official_urls["Razorpay"] == "https://razorpay.com/jobs/"
-    assert official_urls["Swiggy"] == "https://careers.swiggy.com/"
-    assert official_urls["Postman"] == "https://www.postman.com/company/careers/"
-    assert official_urls["TCS Digital"] == "https://www.tcs.com/careers"
+    blocked_boards = ("linkedin.com/jobs", "naukri.com", "indeed.com", "glassdoor")
+    for m in detail["analysis"]["company_matches"]:
+        assert m["direct_apply_url"].startswith("https://")
+        assert not any(board in m["direct_apply_url"].lower() for board in blocked_boards)
     assert len(detail["analysis"]["xyz_optimizations"]) >= 1
     assert len(detail["analysis"]["cold_outreach_emails"]) >= 1
     assert len(detail["analysis"]["mock_interviews"]) >= 1

@@ -189,11 +189,43 @@ ROLE_PROFILES: dict[str, dict[str, Any]] = {
 
 OFFICIAL_CAREERS_PORTALS: dict[str, str] = {
     "razorpay": "https://razorpay.com/jobs/",
+    "zerodha": "https://zerodha.com/careers/",
+    "cred": "https://careers.cred.club/",
+    "phonepe": "https://www.phonepe.com/careers/",
+    "groww": "https://groww.in/careers",
+    "juspay": "https://juspay.io/careers",
+    "stripe": "https://stripe.com/jobs",
     "swiggy": "https://careers.swiggy.com/",
+    "zomato": "https://www.zomato.com/careers",
+    "flipkart": "https://www.flipkartcareers.com/",
+    "meesho": "https://www.meesho.io/jobs",
+    "zepto": "https://www.zeptonow.com/careers",
     "postman": "https://www.postman.com/company/careers/",
+    "browserstack": "https://www.browserstack.com/careers",
+    "atlassian": "https://www.atlassian.com/company/careers",
+    "zoho": "https://www.zoho.com/careers/",
+    "freshworks": "https://www.freshworks.com/company/careers/",
+    "chargebee": "https://www.chargebee.com/careers/",
+    "vercel": "https://vercel.com/careers",
+    "hashicorp": "https://www.hashicorp.com/careers",
+    "datadog": "https://careers.datadoghq.com/",
+    "confluent": "https://careers.confluent.io/",
+    "fractal": "https://fractal.ai/careers/",
+    "tiger analytics": "https://www.tigeranalytics.com/careers/",
+    "nvidia": "https://www.nvidia.com/en-us/about-nvidia/careers/",
+    "databricks": "https://www.databricks.com/company/careers",
+    "google": "https://www.google.com/about/careers/applications/",
+    "microsoft": "https://careers.microsoft.com/",
+    "amazon": "https://www.amazon.jobs/",
+    "adobe": "https://careers.adobe.com/",
+    "ibm": "https://www.ibm.com/careers",
+    "oracle": "https://careers.oracle.com/",
+    "accenture": "https://www.accenture.com/in-en/careers",
+    "wipro": "https://careers.wipro.com/",
+    "cognizant": "https://careers.cognizant.com/",
+    "infosys": "https://www.infosys.com/careers/",
     "tcs digital": "https://www.tcs.com/careers",
     "tcs": "https://www.tcs.com/careers",
-    "infosys": "https://www.infosys.com/careers/",
 }
 
 COMPANY_BLUEPRINTS = [
@@ -201,31 +233,124 @@ COMPANY_BLUEPRINTS = [
         "company": "Razorpay",
         "archetype": "High-Growth Startup",
         "industry": "FinTech & Payments",
+        "roles": ["python", "backend", "full stack", "devops"],
         "required": ["Python", "Go", "PostgreSQL", "Redis", "Microservices", "REST APIs", "Docker", "AWS", "Kafka"],
         "official_url": "https://razorpay.com/jobs/",
+    },
+    {
+        "company": "Zerodha",
+        "archetype": "FinTech Scale-up",
+        "industry": "Brokerage & Trading Infrastructure",
+        "roles": ["python", "backend", "devops"],
+        "required": ["Python", "Go", "PostgreSQL", "Redis", "Linux", "REST APIs", "Docker", "SQL", "System Design"],
+        "official_url": "https://zerodha.com/careers/",
     },
     {
         "company": "Swiggy",
         "archetype": "High-Growth Startup",
         "industry": "Hyperlocal Commerce & Logistics",
+        "roles": ["python", "backend", "full stack", "data"],
         "required": ["Java", "Python", "React", "Microservices", "Kafka", "Redis", "SQL", "AWS", "System Design"],
         "official_url": "https://careers.swiggy.com/",
+    },
+    {
+        "company": "PhonePe",
+        "archetype": "High-Growth FinTech",
+        "industry": "Digital Payments & Scale Platform",
+        "roles": ["python", "backend", "data", "devops"],
+        "required": ["Java", "Python", "Kafka", "Redis", "PostgreSQL", "Docker", "Kubernetes", "Microservices", "System Design"],
+        "official_url": "https://www.phonepe.com/careers/",
     },
     {
         "company": "Postman",
         "archetype": "Developer Tools / Product Scale-up",
         "industry": "API Platform & Developer SaaS",
+        "roles": ["full stack", "frontend", "backend"],
         "required": ["JavaScript", "TypeScript", "Node.js", "React", "REST APIs", "GraphQL", "Docker", "CI/CD", "Unit Testing"],
         "official_url": "https://www.postman.com/company/careers/",
+    },
+    {
+        "company": "BrowserStack",
+        "archetype": "Developer Tools / Product Scale-up",
+        "industry": "Cloud Testing Infrastructure",
+        "roles": ["full stack", "frontend", "devops", "python"],
+        "required": ["JavaScript", "TypeScript", "React", "Node.js", "Docker", "Kubernetes", "CI/CD", "AWS", "Linux"],
+        "official_url": "https://www.browserstack.com/careers",
+    },
+    {
+        "company": "Atlassian",
+        "archetype": "Global Product Engineering",
+        "industry": "Collaboration & Developer Cloud",
+        "roles": ["full stack", "frontend", "backend", "devops"],
+        "required": ["TypeScript", "React", "Java", "Microservices", "AWS", "Docker", "REST APIs", "System Design"],
+        "official_url": "https://www.atlassian.com/company/careers",
+    },
+    {
+        "company": "Flipkart",
+        "archetype": "E-Commerce Engineering",
+        "industry": "Large-Scale Commerce & Supply Chain",
+        "roles": ["data", "backend", "full stack", "devops"],
+        "required": ["Python", "Java", "SQL", "Machine Learning", "Kafka", "Redis", "Kubernetes", "System Design"],
+        "official_url": "https://www.flipkartcareers.com/",
+    },
+    {
+        "company": "Fractal Analytics",
+        "archetype": "AI & Decision Science",
+        "industry": "Enterprise AI & Analytics",
+        "roles": ["data"],
+        "required": ["Python", "SQL", "Machine Learning", "Deep Learning", "PyTorch", "Pandas", "AWS", "LLMs / GenAI"],
+        "official_url": "https://fractal.ai/careers/",
+    },
+    {
+        "company": "Tiger Analytics",
+        "archetype": "Data Engineering & AI",
+        "industry": "Applied ML & Cloud Data Consulting",
+        "roles": ["data"],
+        "required": ["Python", "SQL", "Scikit-learn", "Pandas", "NumPy", "AWS", "Docker", "Machine Learning"],
+        "official_url": "https://www.tigeranalytics.com/careers/",
+    },
+    {
+        "company": "Zoho",
+        "archetype": "Product SaaS",
+        "industry": "Enterprise Cloud & SaaS Suite",
+        "roles": ["full stack", "frontend", "python", "backend"],
+        "required": ["Java", "Python", "JavaScript", "SQL", "REST APIs", "HTML/CSS", "Data Structures & Algorithms", "Linux"],
+        "official_url": "https://www.zoho.com/careers/",
     },
     {
         "company": "TCS Digital",
         "archetype": "Enterprise IT / Premium Cadre",
         "industry": "Global Enterprise Consulting & Cloud",
-        "required": ["Python", "Java", "SQL", "REST APIs", "Git", "HTML/CSS", "Cloud / AWS", "Data Structures & Algorithms", "Linux"],
+        "roles": ["python", "backend", "full stack", "data", "frontend", "devops"],
+        "required": ["Python", "Java", "SQL", "REST APIs", "Git", "HTML/CSS", "AWS", "Data Structures & Algorithms", "Linux"],
         "official_url": "https://www.tcs.com/careers",
     },
 ]
+
+
+def _select_role_company_blueprints(target_role: str, detected_skills: list[str]) -> list[dict[str, Any]]:
+    """Select the top 4 companies dynamically suited to the candidate's role and resume skills."""
+    role_lower = target_role.strip().lower()
+    if any(k in role_lower for k in ("data", "ml", "ai", "scientist", "analyst")):
+        role_tag = "data"
+    elif any(k in role_lower for k in ("frontend", "ui", "react")):
+        role_tag = "frontend"
+    elif any(k in role_lower for k in ("full stack", "fullstack", "mern")):
+        role_tag = "full stack"
+    elif any(k in role_lower for k in ("devops", "sre", "cloud", "infra")):
+        role_tag = "devops"
+    else:
+        role_tag = "python"
+
+    detected_lower = {s.lower() for s in detected_skills}
+    scored: list[tuple[int, dict[str, Any]]] = []
+    for bp in COMPANY_BLUEPRINTS:
+        role_bonus = 30 if role_tag in bp.get("roles", []) else 0
+        overlap = sum(1 for req in bp["required"] if req.lower() in detected_lower)
+        scored.append((role_bonus + overlap * 5, bp))
+
+    scored.sort(key=lambda pair: pair[0], reverse=True)
+    return [bp for _, bp in scored[:4]]
 
 WEAK_VERB_PATTERNS = re.compile(
     r"^(worked on|helped with|responsible for|assisted in|did|made|created|built|developed|handled|managed)\b",
@@ -425,9 +550,10 @@ def _deterministic_analyze(resume_text: str, target_role: str) -> AnalysisResult
 
     projects = _extract_projects(resume_text)
 
-    # Company matches across Startup, Product Scale-up, and Enterprise IT archetypes
+    # Dynamic company matches across diverse archetypes tailored to role + resume skills
+    selected_blueprints = _select_role_company_blueprints(target_role, detected_skills)
     company_matches: list[CompanyMatch] = []
-    for bp in COMPANY_BLUEPRINTS:
+    for bp in selected_blueprints:
         req = bp["required"]
         fit_skills = [s for s in req if s.lower() in detected_lower or (s == "Cloud / AWS" and "aws" in detected_lower)]
         gap_skills = [s for s in req if s not in fit_skills]
@@ -507,12 +633,23 @@ def _deterministic_analyze(resume_text: str, target_role: str) -> AnalysisResult
 
 def _enforce_official_career_urls(result: AnalysisResult) -> AnalysisResult:
     """Guarantee zero third-party job redirects by enforcing verified official portals."""
+    blocked_boards = ("linkedin.com/jobs", "naukri.com", "indeed.com", "glassdoor", "foundit", "wellfound", "instahyre")
     for match in result.company_matches:
         key = match.company.strip().lower()
+        matched_portal = None
         for portal_key, official_url in OFFICIAL_CAREERS_PORTALS.items():
             if portal_key in key:
-                match.direct_apply_url = official_url
+                matched_portal = official_url
                 break
+        if matched_portal:
+            match.direct_apply_url = matched_portal
+        else:
+            url_lower = (match.direct_apply_url or "").strip().lower()
+            if not url_lower.startswith("http") or any(b in url_lower for b in blocked_boards):
+                slug = re.sub(r"[^a-z0-9]", "", key) or "company"
+                match.direct_apply_url = f"https://www.{slug}.com/careers"
+        if not (match.linkedin_alumni_url or "").strip().startswith("http"):
+            match.linkedin_alumni_url = f"https://www.linkedin.com/search/results/people/?keywords={quote_plus(match.company + ' engineer')}"
     return result
 
 
@@ -545,8 +682,8 @@ def _fetch_live_google_market_context(client: Any, model_name: str, target_role:
         from google.genai import types
 
         search_prompt = (
-            f"Search current 2026 hiring requirements, top in-demand technical skills, and recent "
-            f"interview patterns for '{target_role}' roles in India (including Razorpay, Swiggy, Postman, TCS Digital). "
+            f"Search current 2026 hiring requirements, actively hiring companies, top in-demand technical skills, "
+            f"and recent interview patterns for '{target_role}' roles in India and globally. "
             "Summarize concisely in 6 bullet points."
         )
         resp = client.models.generate_content(
@@ -598,11 +735,12 @@ def _build_llm_prompt(resume_text: str, target_role: str, live_market_context: s
     )
     return (
         "You are CareerCoPilot, an expert technical recruiter and ATS strategist.\n"
-        f"Analyze this resume concisely for '{target_role}'. Keep descriptions crisp (1-2 sentences).\n"
-        "Include company_matches for Razorpay (https://razorpay.com/jobs/), Swiggy (https://careers.swiggy.com/), "
-        "Postman (https://www.postman.com/company/careers/), and TCS Digital (https://www.tcs.com/careers) with exact official direct_apply_url.\n"
-        "Include 3 roadmap topics per section, 3 Google XYZ rewrites ('Accomplished [X] as measured by [Y], by doing [Z]'), "
-        "3 cold_outreach_emails (~110 words each), and 4 mock_interviews.\n"
+        f"Analyze this resume concisely for '{target_role}' using current 2026 hiring standards. Keep descriptions crisp (1-2 sentences).\n"
+        f"CRITICAL FOR company_matches: Do NOT return generic repeated companies for every resume. Dynamically select 4-5 distinct, real, actively hiring companies whose engineering/product stack best fits THIS candidate's specific resume skills, projects, and '{target_role}' track across diverse archetypes (e.g., Startup, Product Scale-up, Global Tech / AI Co, Enterprise IT). "
+        "Choose companies specifically matched to their profile (e.g., FinTech like Zerodha/CRED/Razorpay/PhonePe, Commerce like Flipkart/Swiggy/Meesho/Zomato, DevTools/SaaS like Postman/BrowserStack/Atlassian/Zoho/Freshworks, AI/Data like Fractal Analytics/Tiger Analytics/NVIDIA/Databricks, or Enterprise like TCS Digital/Infosys/Microsoft/Google). "
+        "For each company, provide its verified official company careers page URL as direct_apply_url (NEVER third-party job boards like LinkedIn/Naukri/Indeed), resume-specific why_you_fit points, and missing critical_gaps.\n"
+        "Include 3 roadmap topics per section tailored to this role, 3 Google XYZ rewrites ('Accomplished [X] as measured by [Y], by doing [Z]') rewriting weak lines from THIS resume, "
+        "3 cold_outreach_emails (~110 words each) naming their matched companies and real resume projects, and 4 mock_interviews from their matched companies.\n"
         f"{market_block}"
         f"Return ONLY valid JSON matching:\n{compact_schema}\n\n"
         f"RESUME:\n{resume_text[:8000]}"
@@ -749,6 +887,7 @@ def generate_resume_tailored_interview_questions(
     detected_skills: list[str] | None = None,
     missing_gaps: list[str] | None = None,
     detected_projects: list[str] | None = None,
+    matched_companies: list[str] | None = None,
 ) -> tuple[list[InterviewQuestionPrompt], str]:
     """Generate 10 deep resume-specific questions across 5 structured interview phases."""
     skills = detected_skills if detected_skills is not None else _detect_skills(resume_text)
@@ -760,6 +899,11 @@ def generate_resume_tailored_interview_questions(
     else:
         gaps = missing_gaps
 
+    role_companies = matched_companies or [
+        bp["company"] for bp in _select_role_company_blueprints(target_role, skills)
+    ]
+    companies_text = ", ".join(role_companies[:4])
+
     proj_1 = projects[0] if projects else f"{target_role} Capstone Project"
     proj_2 = projects[1] if len(projects) > 1 else (projects[0] if projects else "Production Web API Service")
 
@@ -768,13 +912,14 @@ def generate_resume_tailored_interview_questions(
     prompt = (
         "Generate exactly 10 deep, non-generic technical mock interview questions tailored strictly to this candidate's resume.\n"
         f"Target Role: {target_role}\n"
+        f"Target Matched Companies: {companies_text}\n"
         f"Detected Projects: {projects}\n"
         f"Detected Skills: {skills}\n"
         f"Missing Skill Gaps: {gaps}\n"
         "Structure MUST follow:\n"
         "- Q1 & Q2: phase='Resume Projects Deep-Dive' (directly name candidate projects, probe DB indexing, architectural trade-offs, or API bottlenecks)\n"
         "- Q3 & Q4: phase='Tech Stack & Tooling' (probe exact tools found in resume)\n"
-        "- Q5 & Q6: phase='Skill Gap Testing' (challenge candidate on missing tools required by Razorpay/Swiggy/Postman/TCS)\n"
+        f"- Q5 & Q6: phase='Skill Gap Testing' (challenge candidate on missing tools required by {companies_text})\n"
         "- Q7 & Q8: phase='Live Scenario & Debugging' (outage, p99 latency spike, or deadlock scenario)\n"
         "- Q9 & Q10: phase='HR & Behavioral STAR' (conflict, deadline, production bug ownership)\n"
         'Return ONLY JSON: {"questions": [{"id": "q1", "phase": str, "company": str, "category": str, "question": str, "context_hint": str, "expected_keywords": [str]}]}\n'
@@ -1154,13 +1299,14 @@ def build_skill_seed_items(
     if not candidate_skills:
         candidate_skills = ["Redis", "Kubernetes", "Microservices", "CI/CD", "System Design"]
 
+    role_blueprints = _select_role_company_blueprints(target_role, detected_skills or [])
     items: list[dict[str, Any]] = []
     for idx, skill in enumerate(candidate_skills[:6]):
         matching_companies = [
             bp["company"]
-            for bp in COMPANY_BLUEPRINTS
+            for bp in role_blueprints
             if any(skill.lower() in req.lower() or req.lower() in skill.lower() for req in bp["required"])
-        ] or ["Razorpay", "Swiggy", "Postman"]
+        ] or [bp["company"] for bp in role_blueprints[:3]]
 
         task, url = SKILL_DEV_BLUEPRINTS.get(
             skill,
@@ -1192,6 +1338,7 @@ def generate_career_guidance(
     detected_projects: list[str],
     aptitude_score: int | None = None,
     interview_score: int | None = None,
+    matched_companies: list[str] | None = None,
 ) -> tuple[dict[str, Any], str]:
     """Generate a company-aligned domain roadmap and 'What to Add in Resume' plan via Gemini or fallback."""
 
@@ -1205,17 +1352,22 @@ def generate_career_guidance(
     gemini_key = os.getenv("GEMINI_API_KEY", "").strip()
     openai_key = os.getenv("OPENAI_API_KEY", "").strip()
 
+    role_blueprints = _select_role_company_blueprints(target_role, detected_skills)
+    target_company_names = matched_companies or [bp["company"] for bp in role_blueprints]
+    companies_csv = ", ".join(target_company_names[:4])
+
     prompt = (
         "You are CareerCoPilot's Senior Placement Strategist.\n"
         f"Target Domain/Role: {target_role}\n"
+        f"Matched Companies from Candidate Scan: {companies_csv}\n"
         f"Current ATS Score: {ats_score if ats_score is not None else 'Not scanned yet'}\n"
         f"Aptitude Round-1 Score: {aptitude_score if aptitude_score is not None else 'Pending'}\n"
         f"Mock Interview Score: {interview_score if interview_score is not None else 'Pending'}\n"
         f"Detected Skills: {detected_skills}\n"
         f"Critical Missing Gaps: {missing_gaps}\n"
         f"Detected Projects: {detected_projects}\n\n"
-        "Create a sharp, practical placement plan:\n"
-        "1. company_plans: 4 entries for Razorpay, Swiggy, Postman, TCS Digital showing exact key_requirements for this domain and gap_actions tailored to this candidate.\n"
+        "Create a sharp, up-to-date 2026 placement plan:\n"
+        f"1. company_plans: 4 entries tailored to {companies_csv} (or best-fit actively hiring companies for '{target_role}') showing current key_requirements and candidate-specific gap_actions.\n"
         "2. resume_additions: 4 concrete 'What to Add in Your Resume' items across sections ('Technical Skills', 'Key Projects', 'Work / Experience Bullets', 'Certifications & Metrics') with copy-ready example_addition.\n"
         "3. weekly_plan: 4-week execution roadmap (Week 1..Week 4) closing company gaps.\n"
         'Return ONLY JSON matching: {"readiness_summary": str, '
@@ -1268,7 +1420,7 @@ def generate_career_guidance(
     lead_project = detected_projects[0] if detected_projects else f"{target_role} Capstone Service"
 
     company_plans = []
-    for bp in COMPANY_BLUEPRINTS:
+    for bp in role_blueprints:
         missing_for_co = [r for r in bp["required"] if r.lower() not in detected_lower][:3]
         company_plans.append(
             CompanyRequirementPlan(
@@ -1338,7 +1490,7 @@ def generate_career_guidance(
             week="Week 4",
             focus="Official Portal Applications & Referral Outreach",
             deliverables=[
-                "Apply directly on Razorpay, Swiggy, Postman & TCS Digital official portals",
+                f"Apply directly on {companies_csv} official portals",
                 "Send tailored ~120-word referral pitches to 5 alumni per target company",
             ],
         ).model_dump(),
@@ -1374,11 +1526,18 @@ def run_career_copilot_chat(
     interview_score: int | None,
     skill_summary: list[str],
     recent_history: list[dict[str, str]],
+    matched_companies: list[str] | None = None,
 ) -> tuple[str, str]:
     """Answer user career queries using live Gemini API grounded in full user context."""
+    role_companies = matched_companies or [
+        bp["company"] for bp in _select_role_company_blueprints(target_role, detected_skills)
+    ]
+    companies_csv = ", ".join(role_companies[:4])
+
     context_block = (
         f"CANDIDATE CONTEXT:\n"
         f"- Target Role: {target_role}\n"
+        f"- Matched Target Companies: {companies_csv}\n"
         f"- Latest ATS Score: {ats_score if ats_score is not None else 'No resume scanned yet'}\n"
         f"- Detected Skills: {', '.join(detected_skills) if detected_skills else 'None yet'}\n"
         f"- Critical Missing Gaps: {', '.join(missing_gaps) if missing_gaps else 'None identified'}\n"
@@ -1396,7 +1555,7 @@ def run_career_copilot_chat(
 
     full_prompt = (
         "You are CareerCoPilot AI — an accurate, no-fluff placement mentor and technical recruiter.\n"
-        "Answer specifically using the candidate's actual resume, missing gaps, target companies (Razorpay, Swiggy, Postman, TCS Digital), "
+        f"Answer specifically using the candidate's actual resume, missing gaps, matched target companies ({companies_csv}), "
         "aptitude score, mock interview score, and skill progress provided below.\n"
         "Give concrete, actionable bullet points (reference their exact skills/projects and tell them what to add/practice next). Keep reply under 240 words.\n\n"
         f"{context_block}\n"
@@ -1453,7 +1612,7 @@ def run_career_copilot_chat(
         f"Based on your **{target_role}** profile (ATS: {ats_score if ats_score is not None else 'N/A'}%, "
         f"Aptitude: {aptitude_score if aptitude_score is not None else 'N/A'}%, "
         f"Mock Interview: {interview_score if interview_score is not None else 'N/A'}%):\n\n"
-        f"1. **Priority Skills to Build Next:** Focus on **{top_gaps}** — these directly unlock Razorpay, Swiggy, and Postman shortlists.\n"
+        f"1. **Priority Skills to Build Next:** Focus on **{top_gaps}** — these directly unlock shortlists at {companies_csv}.\n"
         f"2. **Resume Upgrade:** Strengthen **{lead_proj}** with quantified latency/throughput numbers (Google XYZ format) and add missing stack keywords.\n"
         f"3. **Next Concrete Step:** Mark your top skill as *In Progress* in the Skill Development tracker, practice 10 targeted LeetCode questions from Placement Roadmap, and run a 10-question `/mock-interview` round."
     )
@@ -1532,7 +1691,7 @@ def generate_topic_study_guide(
         f"Candidate Missing Gaps: {missing_gaps or []}\n\n"
         "Generate a practical, immediately usable study & implementation output for this exact topic:\n"
         "1. summary: 2 clear sentences explaining what this is and how it works.\n"
-        "2. why_it_matters: Why target companies (Razorpay, Swiggy, Postman, TCS Digital) test this for this role.\n"
+        "2. why_it_matters: Why leading product/startup and enterprise companies hiring for this role test this.\n"
         "3. key_concepts: 4 concise bullet points covering core patterns, edge cases, and production trade-offs.\n"
         "4. code_or_example: A clean, practical code snippet, architecture pattern, or worked DSA/XYZ example (6-16 lines).\n"
         "5. practice_task: One concrete 30-minute exercise the candidate can build or solve right now.\n"
